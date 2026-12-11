@@ -35,7 +35,6 @@ dev = [
 # tare is its own project (it moves to its own repository): none of fact's config applies here, so it is all repeated.
 [tool.ruff]
 line-length = 120
-target-version = "py312"
 fix = true
 lint.fixable = ["ALL"]
 lint.select = ["ALL"]
