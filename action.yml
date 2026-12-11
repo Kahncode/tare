@@ -1,8 +1,8 @@
-# tare's daily cycle for any repository (tare/README.md, Publish a dashboard): measure the days not stored yet, commit
+# tare's daily cycle for any repository (README.md, Publish a dashboard on GitHub Pages): measure the days not stored yet, commit
 # them to the data branch, build the dashboard and deploy it to GitHub Pages. In a workflow with `contents: write`,
 # `pages: write` and `id-token: write`, in a job whose environment is `github-pages`:
 #
-#   - uses: Kahncode/fact/tare@main
+#   - uses: Kahncode/tare@main
 #
 # tare is the one of the action's own ref, its Python dependencies from its uv.lock, and scc, jscpd and dependency-cruiser
 # at the pinned versions below. Everything happens under `.tare/` in the workspace: the measured repository (full history), the data

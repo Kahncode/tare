@@ -3,6 +3,6 @@
 from importlib.metadata import PackageNotFoundError, version
 
 try:
-    __version__ = version("fact-tare")
+    __version__ = version("tare")
 except PackageNotFoundError:  # run from a source tree that is not installed
     __version__ = "0+unknown"

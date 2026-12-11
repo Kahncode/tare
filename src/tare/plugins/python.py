@@ -237,7 +237,7 @@ def packages(layout: Layout) -> dict[str, tuple[str, str, str]]:
     """
     Each top-level package's dotted name, its folder and its source root: an app folder holding an `__init__.py`
     whose parent holds none. The folders between it and its source root (a `src` folder, a folder with a project
-    manifest, or the repository's root) make its namespace: `core/src/fact/core` is `fact.core`, from `core/src`.
+    manifest, or the repository's root) make its namespace: `core/src/acme/core` is `acme.core`, from `core/src`.
     A second package of a name already taken is keyed `<name> (<folder>)`.
     """
     files = set(layout.files)

@@ -1,5 +1,5 @@
 [project]
-name = "fact-tare"
+name = "tare"
 version = "0.1.0"
 description = "tare: measure a codebase over time (growth, slop signals, structure), with zero configuration"
 readme = "README.md"
@@ -32,7 +32,6 @@ dev = [
     "ruff>=0.17.6",
 ]
 
-# tare is its own project (it moves to its own repository): none of fact's config applies here, so it is all repeated.
 [tool.ruff]
 line-length = 120
 fix = true
