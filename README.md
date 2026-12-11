@@ -257,7 +257,7 @@ importing module and the modules it imports). It needs no import-linter contract
 ```
 uv sync
 uv run ruff check .
-uv run black --check .
+uv run ruff format --check .
 uv run pytest            # the tests that run scc, jscpd or the TypeScript tools skip without them; TARE_REQUIRE_TOOLS=1 fails instead
 ```
 

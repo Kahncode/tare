@@ -28,16 +28,11 @@ packages = ["src/tare"]
 
 [dependency-groups]
 dev = [
-    "black>=26.10.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
 
 # tare is its own project (it moves to its own repository): none of fact's config applies here, so it is all repeated.
-[tool.black]
-line-length = 120
-target-version = ["py312"]
-
 [tool.ruff]
 line-length = 120
 target-version = "py312"
@@ -46,7 +41,7 @@ lint.fixable = ["ALL"]
 lint.select = ["ALL"]
 lint.ignore = ["D100", "D101", "D102", "D103", "D104", "D105", "D107", "D200", "D202", "D212", "D203", # docstrings of public modules, classes, functions
     "COM812", "RET505", # code style
-    "E501", # line length, black's
+    "E501", # line length, the formatter's
     "FIX", "TD", "CPY",
     "S603", "S607", # tare runs git and the measuring tools by name, with argument lists
     "T201", # the command prints its report
