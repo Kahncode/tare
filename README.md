@@ -81,7 +81,8 @@ For exact definitions, see [docs/reference.md](docs/reference.md).
 ## Publish a dashboard on GitHub Pages
 
 tare ships as a GitHub Action that runs the daily cycle for you. It measures the new days, saves them on a separate
-`tare-data` branch, and deploys the dashboard to GitHub Pages. Your main branch is never touched.
+`tare-data` branch, and deploys the dashboard to GitHub Pages. Your main branch is never touched. Anything it
+could not measure, such as a project whose packages do not install, shows as a warning on the run.
 
 1. Turn GitHub Pages on: **Settings > Pages > Build and deployment > Source: GitHub Actions**.
 2. Add `.github/workflows/tare.yaml`:

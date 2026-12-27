@@ -71,6 +71,15 @@ LOCKFILES = (
     ("bun.lockb", ("bun", "install", "--frozen-lockfile", "--ignore-scripts")),
     ("package-lock.json", ("npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund")),
 )
+# Yarn 2 and later refuse Yarn 1's flags; only their lockfiles hold `__metadata`
+YARN_BERRY = re.compile(r"^__metadata:", re.MULTILINE)
+YARN_BERRY_INSTALL = ("yarn", "install", "--mode=skip-build")
+# Yarn 2.4's name for it. Before 2.4 nothing turns the project's own lifecycle scripts off (YARN_ENABLE_SCRIPTS is only
+# about its packages'): the flag is refused there, and the install recorded as failed
+YARN_2_INSTALL = ("yarn", "install", "--skip-builds")
+# Yarn 2 and later write no node_modules by default, which the tools read the packages from. Their lockfile is frozen
+# here and not by a flag, which would win over action/package-manager.sh
+INSTALL_ENV = {"YARN_NODE_LINKER": "node-modules", "YARN_ENABLE_IMMUTABLE_INSTALLS": "true"}
 NPM_INSTALL = ("npm", "install", "--ignore-scripts", "--no-audit", "--no-fund")
 DEPENDENCY_FIELDS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
 
@@ -79,7 +88,9 @@ class ToolFailedError(RuntimeError):
     pass
 
 
-def _run(argv: list[str], cwd: Path, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+def _run(
+    argv: list[str], cwd: Path, stdin: str | None = None, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     program = shutil.which(argv[0])
     if program is None:
         msg = f"{argv[0]} is not on PATH: install {INSTALL}"
@@ -89,6 +100,7 @@ def _run(argv: list[str], cwd: Path, stdin: str | None = None) -> subprocess.Com
             [program, *argv[1:]],
             cwd=cwd,
             input=stdin,
+            env={**os.environ, **(env or {})},
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -171,7 +183,8 @@ def _lockfile(root: Path, folder: Path) -> tuple[Path, tuple[str, ...]] | None:
     while True:
         for name, command in LOCKFILES:
             if (current / name).is_file():
-                return current, command
+                berry = name == "yarn.lock" and YARN_BERRY.search(read_text(current / name))
+                return current, YARN_BERRY_INSTALL if berry else command
         if current == root or root not in current.parents:
             return None
         current = current.parent
@@ -193,11 +206,14 @@ def install(root: Path, folder: Path) -> dict[str, Any]:
     found = _lockfile(root, folder)
     where, command = found or (folder, NPM_INSTALL)
     try:
-        done = _run(list(command), where)
-    except ToolFailedError as error:
-        return {"status": "failed", "command": " ".join(command), "error": str(error)}
-    if done.returncode != 0:
-        return {"status": "failed", "command": " ".join(command), "error": _failure(done)}
+        if command == YARN_BERRY_INSTALL and _run(["yarn", "--version"], where).stdout.startswith("2."):
+            command = YARN_2_INSTALL
+        done = _run(list(command), where, env=INSTALL_ENV)
+        error = _failure(done) if done.returncode != 0 else None
+    except ToolFailedError as failed:
+        error = str(failed)
+    if error is not None:
+        return {"status": "failed", "command": " ".join(command), "tool": command[0], "error": error}
     return {"status": "installed", "command": " ".join(command)}
 
 
@@ -413,11 +429,11 @@ def _suppressions(texts: list[str]) -> dict[str, int]:
     return {name: sum(len(pattern.findall(text)) for text in texts) for name, pattern in SUPPRESSIONS.items()}
 
 
-def _guarded(measure: Any, *args: Any) -> dict[str, Any]:  # noqa: ANN401
+def _guarded(tool: str, measure: Any, *args: Any) -> dict[str, Any]:  # noqa: ANN401
     try:
         return measure(*args)
     except ToolFailedError as error:
-        return {"error": str(error)}
+        return {"tool": tool, "error": str(error)}
 
 
 def _project(layout: Layout, project: str, files: list[str], modules: Path | None) -> dict[str, Any]:
@@ -435,18 +451,21 @@ def _project(layout: Layout, project: str, files: list[str], modules: Path | Non
         found = _eslint(folder, relative, modules)
     except ToolFailedError as error:
         found = None
-        measured["cognitive_complexity"] = measured["complexity_cap"] = {"error": str(error)}
+        measured["cognitive_complexity"] = measured["complexity_cap"] = {"tool": "eslint", "error": str(error)}
     if found is not None:
         measured["cognitive_complexity"] = _cognitive(found)
         measured["complexity_cap"] = _cap(root, folder, found)
-    measured["dead_code"] = _guarded(_knip, folder, project)
+    measured["dead_code"] = _guarded("knip", _knip, folder, project)
     measured["type_looseness"] = {
-        "type_coverage": _guarded(_type_coverage, folder),
+        "type_coverage": _guarded("type-coverage", _type_coverage, folder),
         "as_casts": found["casts"] if found else None,
         "non_null_assertions": found["non_null"] if found else None,
     }
     app = [_relative(path, project) for path in files if layout.files[path].category == APP]
-    measured["import_graph"] = {"tool": "dependency-cruiser", **_guarded(_module_graph, folder, app)}
+    measured["import_graph"] = {
+        "tool": "dependency-cruiser",
+        **_guarded("dependency-cruiser", _module_graph, folder, app),
+    }
     return measured
 
 

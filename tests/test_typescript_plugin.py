@@ -1,12 +1,13 @@
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
-from repos import commit, init
+from repos import commit, init, write
 
 from tare.detect import detect
 from tare.plugins import active
-from tare.plugins.typescript import TypeScriptPlugin, eslint_cap, projects
+from tare.plugins.typescript import TypeScriptPlugin, eslint_cap, install, projects
 
 UTIL = """\
 export function grade(score: number): string {
@@ -114,6 +115,26 @@ def test_a_tool_that_cannot_run_is_recorded(tmp_path: Path, monkeypatch: pytest.
         assert "error" in section
     assert found["suppressions"]["ts_ignore"] == 1  # read by tare itself
     assert TypeScriptPlugin().versions()["knip"] == "missing"
+
+
+@pytest.mark.parametrize(
+    ("version", "lockfile", "command"),
+    [
+        ("1.22.22", "# yarn lockfile v1\n", "yarn install --frozen-lockfile --ignore-scripts"),
+        ("2.4.3", "# generated\n\n__metadata:\n  version: 4\n", "yarn install --skip-builds"),
+        ("3.0.2", "# generated\n\n__metadata:\n  version: 4\n", "yarn install --mode=skip-build"),
+    ],
+)
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in for yarn is a shell script")
+def test_yarn_installs_with_the_flags_its_version_takes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str, lockfile: str, command: str
+) -> None:
+    write(tmp_path, {"web/package.json": '{"dependencies": {"left-pad": "1.3.0"}}', "web/yarn.lock": lockfile})
+    write(tmp_path / "bin", {"yarn": f"#!/bin/sh\necho {version}\n"})  # stands for the download
+    (tmp_path / "bin" / "yarn").chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+
+    assert install(tmp_path, tmp_path / "web") == {"status": "installed", "command": command}
 
 
 @pytest.mark.usefixtures("requires_ts_tools")

@@ -4,9 +4,10 @@
 #
 #   - uses: Kahncode/tare@main
 #
-# tare is the one of the action's own ref, its Python dependencies from its uv.lock, and scc, jscpd and dependency-cruiser
-# at the pinned versions below. Everything happens under `.tare/` in the workspace: the measured repository (full history), the data
-# branch as a worktree of it, and the site.
+# tare is the one of the action's own ref, its Python dependencies from its uv.lock, and scc, jscpd and the TypeScript
+# plugin's Node.js tools at the pinned versions below, which are those of .fact/sandboxes/tare/Dockerfile and
+# .github/workflows/ci.yaml (the versions the tests run with): change them together. Everything happens under `.tare/` in
+# the workspace: the measured repository (full history), the data branch as a worktree of it, and the site.
 name: tare
 description: Measure the repository each day, keep the days on a data branch and publish the dashboard on GitHub Pages.
 inputs:
@@ -49,10 +50,25 @@ runs:
     - uses: actions/setup-node@v4
       with:
         node-version: 22
-    # jscpd, and dependency-cruiser with the TypeScript it parses with, for the TypeScript projects' module graphs
-    - name: Install jscpd and dependency-cruiser
+    # jscpd, and every tool of the TypeScript plugin (NODE_PACKAGES in src/tare/plugins/typescript.py). TypeScript stays
+    # at 6: type-coverage needs its compiler API, which TypeScript 7 does not export.
+    - name: Install the Node.js tools
       shell: bash
-      run: npm install --global "jscpd@5.4.3" "dependency-cruiser@18.9.1" "typescript@6.0.3"
+      run: >-
+        npm install --global
+        jscpd@5.4.3 dependency-cruiser@18.9.1 typescript@6.0.3
+        eslint@10.17.0 eslint-plugin-sonarjs@4.2.3 @typescript-eslint/parser@8.77.0
+        knip@6.58.0 type-coverage@2.31.3
+    # pnpm and yarn, with which tare installs the measured projects' packages: each project's version, run by the
+    # Corepack of Node.js 22. After setup-node, so they come first on the PATH.
+    - name: Make pnpm and yarn available
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/tare-managers"
+        for name in pnpm yarn; do
+          install -m 755 "$GITHUB_ACTION_PATH/action/package-manager.sh" "$RUNNER_TEMP/tare-managers/$name"
+        done
+        echo "$RUNNER_TEMP/tare-managers" >> "$GITHUB_PATH"
     - name: Install tare
       shell: bash
       run: uv sync --locked --no-dev --project "$GITHUB_ACTION_PATH"
@@ -69,12 +85,13 @@ runs:
         else
           git worktree add --orphan -b "$BRANCH" ../data
         fi
-    # Up to yesterday (UTC), so every stored day is a whole day: a rerun the same day finds nothing missing
+    # Up to yesterday (UTC), so every stored day is a whole day: a rerun the same day finds nothing missing.
+    # --github shows what could not be measured as warnings and in the run's summary; the run still succeeds.
     - name: Collect the missing days
       shell: bash
       run: |
         until="$(date -u -d yesterday +%F)"
-        uv run --locked --no-dev --project "$GITHUB_ACTION_PATH" tare collect --repo .tare/repo --data .tare/data --until "$until"
+        uv run --locked --no-dev --project "$GITHUB_ACTION_PATH" tare collect --repo .tare/repo --data .tare/data --until "$until" --github
     - name: Commit the new days to the data branch
       shell: bash
       working-directory: .tare/data

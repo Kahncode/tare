@@ -70,8 +70,8 @@ each line was added to). It is repository level: there is no split by author.
 
 A plugin (`src/tare/plugins/`) measures what only one language's tools can, beside the core metrics every language
 gets. It never fails the collection: a tool that cannot run is recorded in its place as `{"error": ...}`
-(`{"skipped": ...}` where it does not apply), and the rest is measured. The two plugins give Python and TypeScript or
-JavaScript the same set of metrics, under the same names:
+with the `tool`'s name beside it or above it (`{"skipped": ...}` where it does not apply), and the rest is measured. The
+two plugins give Python and TypeScript or JavaScript the same set of metrics, under the same names:
 
 | Metric | `python` | `typescript` (per project) |
 | --- | --- | --- |
@@ -121,8 +121,9 @@ one holding it. Over its TypeScript and JavaScript app and test files (generated
 
 - `packages`: knip and type-coverage read the project's packages, so when it declares some and has no
   `node_modules`, tare installs them in the measured worktree with its lockfile's package manager (pnpm, yarn, bun,
-  else npm; lifecycle scripts never run): `present`, `none`, `installed`, or `failed` with the error, the rest
-  measured anyway.
+  else npm; lifecycle scripts never run, so Yarn 2.0 to 2.3, which cannot turn them off, are recorded as `failed`;
+  Yarn 2 and later write a `node_modules` too, whatever linker the project sets): `present`, `none`, `installed`, or
+  `failed` with the error, the rest measured anyway.
 - ESLint runs with tare's own config (`src/tare/plugins/eslint_metrics.cjs`), never the repository's, and with its
   inline `eslint-disable` comments off, so the numbers are the same whatever its ESLint setup: cognitive complexity
   per function (average, p95, max, distribution, functions over 15, the files the parser could not read), the
@@ -176,11 +177,22 @@ site depends only on the data and the title: built again from the same data, it 
 
 1. Checks the repository out with its full history, and its data branch (an orphan branch holding only the daily JSON
    files, `tare-data` unless `data-branch` says otherwise, created on the first run) as a worktree of it.
-2. Installs tare from the action's own ref with its locked dependencies, and scc, jscpd and dependency-cruiser (with
-   TypeScript) at pinned versions. The TypeScript plugin's other tools are not installed, so they are recorded as
-   missing.
+2. Installs tare from the action's own ref with its locked dependencies, and scc, jscpd and every Node.js tool of the
+   TypeScript plugin at pinned versions, those tare's own tests run with. pnpm and yarn run through Corepack
+   (`action/package-manager.sh`), so each measured project's packages are installed with the version the nearest
+   `packageManager` field at or above its lockfile names. Without the field, or when it names another package manager,
+   it is a pinned version that reads the lockfile: pnpm 7, 8 or 10, Yarn 1, 3 or 4. That Yarn 3 or 4 may rewrite the
+   lockfile its own way in the measured worktree, the versions it locks unchanged. npm is Node.js's own; bun is not
+   installed, so the packages of a project with a bun lockfile are recorded as `failed`.
 3. Measures every day not stored yet up to yesterday (UTC), so each stored day is whole, and a rerun the same day adds
-   no file and deploys the same page.
+   no file and deploys the same page. It then announces the gaps (below).
 4. Commits the new days to the data branch, builds the page and deploys it with GitHub Pages' deploy action.
+
+A gap is a measure the records of the days this run measured hold an `{"error": ...}` for, or a project whose
+`packages` are `failed`; a `{"skipped": ...}` is none. Gaps of the same tool in the same project are one, however many
+days or measures it touches. Each is a warning on the workflow run and a row of a table in the run's summary: the tool,
+the project (or Python package) where there is one, the measures left empty and the error of the last day it happened,
+shortened. GitHub shows at most 10 warnings of a step; the summary lists every gap. The run succeeds all the same, and
+without a gap there is no warning and no summary. `tare collect --github` does this in any workflow.
 
 Nothing is committed to the measured branch, so the daily run starts no CI and leaves its history alone.

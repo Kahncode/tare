@@ -11,7 +11,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from tare import __version__, backfill, tools
+from tare import __version__, backfill, gaps, store, tools
 from tare.config import CONFIG_FILE, ConfigError, load
 from tare.detect import detect
 from tare.gitutil import GitError, is_repository, toplevel
@@ -33,6 +33,11 @@ def _parser() -> argparse.ArgumentParser:
     collect.add_argument("--ref", default="HEAD", help="the branch measured (default: HEAD)")
     collect.add_argument("--force", action="store_true", help="measure the stored days again")
     collect.add_argument("--config", type=Path, help=f"the config to apply (default: the repository's {CONFIG_FILE})")
+    collect.add_argument(
+        "--github",
+        action="store_true",
+        help="in a GitHub Actions run, show what could not be measured as warnings and in the run's summary",
+    )
     site = commands.add_parser("build-site", help="write the static dashboard of the store into a folder")
     site.add_argument("--data", type=Path, default=Path("data"), help="the store's folder (default: ./data)")
     site.add_argument("--out", type=Path, default=Path("site"), help="the site's folder (default: ./site)")
@@ -64,10 +69,11 @@ def _collect(args: argparse.Namespace) -> int:
             print(f"error: {name} is not on PATH: install {tools.INSTALL[name]}", file=sys.stderr)
         return 2
     root = toplevel(args.repo)
+    data = args.data.resolve()
     config = load(args.config or root / CONFIG_FILE)
     result = backfill.collect(
         root,
-        args.data.resolve(),
+        data,
         config,
         since=args.since,
         until=args.until,
@@ -76,6 +82,8 @@ def _collect(args: argparse.Namespace) -> int:
         report=lambda day, what: print(f"{day.isoformat()}: {what}", flush=True),
     )
     print(f"{len(result.measured)} days measured, {len(result.reused)} reused from the day before")
+    if args.github:
+        gaps.announce(gaps.find(store.read(data, day) or {} for day in result.measured))
     return 0
 
 
