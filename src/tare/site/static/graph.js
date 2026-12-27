@@ -1,6 +1,7 @@
 // The module graph of tare's dashboard, drawn with Cytoscape.js: zoom with the wheel, pan by dragging the
 // background, drag a module to move it, click a module to pick it (its links stand out, the rest fades), click the
-// background to let go. Cycle breakers are the thick links in the alert colour.
+// background to let go. Cycle breakers are the thick links: in the alert colour, or dashed in
+// another when the loop is there through type-only imports alone.
 "use strict";
 
 const TareGraph = (() => {
@@ -10,6 +11,7 @@ const TareGraph = (() => {
     const ink = css("--text-primary");
     const quiet = css("--axis");
     const breaker = css("--series-8");
+    const typeOnly = css("--series-7");
     return [
       { selector: "node", style: {
         label: "data(label)", "font-size": 10, color: ink, "text-valign": "bottom", "text-margin-y": 3,
@@ -23,10 +25,14 @@ const TareGraph = (() => {
       { selector: "edge.breaker", style: {
         width: 3, "line-color": breaker, "target-arrow-color": breaker, opacity: 1, "z-index": 10,
       } },
+      { selector: "edge.type-only", style: {
+        "line-style": "dashed", "line-color": typeOnly, "target-arrow-color": typeOnly,
+      } },
       { selector: "node.picked", style: { "background-color": css("--series-4"), "font-weight": 600 } },
       { selector: "edge.outgoing", style: { "line-color": css("--series-1"), "target-arrow-color": css("--series-1"), opacity: 1 } },
       { selector: "edge.incoming", style: { "line-color": css("--series-3"), "target-arrow-color": css("--series-3"), opacity: 1 } },
       { selector: "edge.breaker.outgoing, edge.breaker.incoming", style: { "line-color": breaker, "target-arrow-color": breaker } },
+      { selector: "edge.type-only.outgoing, edge.type-only.incoming", style: { "line-color": typeOnly, "target-arrow-color": typeOnly } },
       { selector: ".faded", style: { opacity: 0.12 } },
     ];
   }
@@ -39,7 +45,7 @@ const TareGraph = (() => {
       ...graph.nodes.map((node) => ({ data: { id: node.id, label: node.label, size: size(node.modules) } })),
       ...graph.links.map((link, index) => ({
         data: { id: `link-${index}`, source: link.source, target: link.target },
-        classes: link.breaker ? "breaker" : "",
+        classes: link.breaker ? `breaker ${link.breaker}` : "",
       })),
     ];
   }

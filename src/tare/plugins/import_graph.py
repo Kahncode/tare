@@ -6,17 +6,30 @@ A cycle breaker is an import whose removal, with the others, would leave the gra
 `nominate_cycle_breakers`, the set import-linter's `drawgraph --show-cycle-breakers` draws. Python's are nominated
 between the children of a package (each child squashed with its descendants, as import-linter draws it), and each
 breaker is one of the real imports between two children; TypeScript's between the project's files.
+
+Both are taken twice: over every import, and over the runtime ones alone. A type-only import (`if TYPE_CHECKING:`,
+`import type`) is not there when the program runs, so neither is a loop it closes.
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from typing import Any
+from typing import Any, NamedTuple
 
 import grimp
 
 # The package grimp nominates the breakers of, when tare builds the graph itself (TypeScript's files)
 ROOT = "root"
+
+
+Import = tuple[str, str]  # the importer, the imported
+
+
+class Loops(NamedTuple):
+    """The cycle breakers of a graph and its cycles."""
+
+    breakers: list[Import]
+    cycles: list[list[str]]
 
 
 def child_of(package: str, module: str) -> str:
@@ -98,27 +111,32 @@ def _fan(counts: Counter[str]) -> dict[str, Any]:
     return {"max": top, "module": min(module for module, count in counts.items() if count == top)}
 
 
+def _adjacency(edges: list[Import]) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
+    for importer, imported in edges:
+        found.setdefault(importer, []).append(imported)
+    return found
+
+
 def summarize(
-    modules: list[str],
-    imports: list[tuple[str, str]],
-    breakers: list[tuple[str, str]],
-    groups: list[list[str]],
+    modules: list[str], imports: list[Import], runtime_imports: list[Import], loops: Loops, runtime_loops: Loops
 ) -> dict[str, Any]:
     """
-    One graph as the snapshot holds it: its counts (modules, edges, the largest fan-in and fan-out of a module, the
-    cycle breakers), the imports themselves (each importing module and the modules it imports), the breakers and
-    the cycles.
+    One graph as the snapshot holds it: its counts (modules, edges, the largest fan-in and fan-out of a module), the
+    imports themselves (each importing module and the modules it imports), the breakers and the cycles; then the
+    breakers and the cycles of the runtime imports alone, and the imports that are not among those.
     """
     edges = sorted({(importer, imported) for importer, imported in imports if importer != imported})
-    adjacency: dict[str, list[str]] = {}
-    for importer, imported in edges:
-        adjacency.setdefault(importer, []).append(imported)
+    runtime = set(runtime_imports)
     return {
         "modules": len(modules),
         "edges": len(edges),
         "fan_in": _fan(Counter(imported for _, imported in edges)),
         "fan_out": _fan(Counter(importer for importer, _ in edges)),
-        "cycle_breakers": [list(pair) for pair in sorted(set(breakers))],
-        "cycles": groups,
-        "imports": adjacency,
+        "cycle_breakers": [list(pair) for pair in sorted(set(loops.breakers))],
+        "cycles": loops.cycles,
+        "imports": _adjacency(edges),
+        "runtime_cycle_breakers": [list(pair) for pair in sorted(set(runtime_loops.breakers))],
+        "runtime_cycles": runtime_loops.cycles,
+        "type_only_imports": _adjacency([edge for edge in edges if edge not in runtime]),
     }

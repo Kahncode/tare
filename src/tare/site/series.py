@@ -149,6 +149,35 @@ def _measured_graphs(record: dict[str, Any]) -> list[tuple[str, str, str, dict[s
     return [entry for entry in found if isinstance(entry[3].get("edges"), int)]
 
 
+def _node(graph: dict[str, Any], module: str) -> str:
+    """The node a module is drawn in, where cycles are taken: a Python package's child, a TypeScript project's file."""
+    package = graph.get("package")
+    return child_of(package, module) if package else module
+
+
+def _type_only_breakers(graph: dict[str, Any]) -> list[list[str]] | None:
+    """
+    The cycle breakers that break no runtime loop: the type-only imports among them, and those between two nodes no
+    runtime cycle holds together (a runtime import may be the one nominated to break a loop a type import closes).
+    None on a day without runtime figures.
+    """
+    if "runtime_cycle_breakers" not in graph:
+        return None
+    cycle_of = {name: index for index, group in enumerate(graph["runtime_cycles"]) for name in group}
+
+    def type_only(importer: str, imported: str) -> bool:
+        if imported in graph["type_only_imports"].get(importer, ()):
+            return True
+        cycle = cycle_of.get(_node(graph, importer))
+        return cycle is None or cycle != cycle_of.get(_node(graph, imported))
+
+    return [pair for pair in graph["cycle_breakers"] if type_only(*pair)]
+
+
+def _count(found: list[Any] | None) -> int | None:
+    return None if found is None else len(found)
+
+
 def _dependencies(record: dict[str, Any]) -> dict[str, Any]:
     """Per package and project, the counts charted over time."""
     return {
@@ -157,6 +186,8 @@ def _dependencies(record: dict[str, Any]) -> dict[str, Any]:
             "modules": graph.get("modules"),
             "edges": graph["edges"],
             "cycle_breakers": len(graph.get("cycle_breakers", ())),
+            "runtime_cycle_breakers": _count(graph.get("runtime_cycle_breakers")),
+            "type_only_cycle_breakers": _count(_type_only_breakers(graph)),
             "fan_in": (graph.get("fan_in") or {}).get("max"),
             "fan_out": (graph.get("fan_out") or {}).get("max"),
         }
@@ -167,31 +198,34 @@ def _dependencies(record: dict[str, Any]) -> dict[str, Any]:
 def _drawn(language: str, graph: dict[str, Any]) -> dict[str, Any]:
     """
     The graph the page draws: a Python package's children (each squashed with its descendants, where grimp nominates
-    the cycle breakers), a TypeScript project's files; each link with its number of imports and whether a cycle
-    breaker is among them.
+    the cycle breakers), a TypeScript project's files; each link with its number of imports and the cycle breaker
+    among them: `runtime`, `type-only`, `unknown` on a day that does not tell them apart, or None.
     """
-    package = graph.get("package")
-
-    def node(module: str) -> str:
-        return child_of(package, module) if language == "python" and package else module
-
     links: dict[tuple[str, str], int] = {}
     members: dict[str, set[str]] = {}
     for importer, imported_modules in graph.get("imports", {}).items():
-        members.setdefault(node(importer), set()).add(importer)
+        source = _node(graph, importer)
+        members.setdefault(source, set()).add(importer)
         for imported in imported_modules:
-            members.setdefault(node(imported), set()).add(imported)
-            pair = (node(importer), node(imported))
-            if pair[0] != pair[1]:
-                links[pair] = links.get(pair, 0) + 1
-    breakers = {(node(importer), node(imported)) for importer, imported in graph.get("cycle_breakers", ())}
+            target = _node(graph, imported)
+            members.setdefault(target, set()).add(imported)
+            if source != target:
+                links[source, target] = links.get((source, target), 0) + 1
+    type_only = _type_only_breakers(graph)
+    if type_only is None:
+        kinds = [("unknown", graph.get("cycle_breakers", []))]
+    else:  # the runtime ones last: a link with both kinds is a runtime one
+        kinds = [("type-only", type_only), ("runtime", graph["runtime_cycle_breakers"])]
+    breakers = {
+        (_node(graph, importer), _node(graph, imported)): kind for kind, pairs in kinds for importer, imported in pairs
+    }
     return {
         "nodes": [
-            {"id": name, "modules": len(modules), "label": _short(language, package, name)}
+            {"id": name, "modules": len(modules), "label": _short(language, graph.get("package"), name)}
             for name, modules in sorted(members.items())
         ],
         "links": [
-            {"source": source, "target": target, "imports": count, "breaker": (source, target) in breakers}
+            {"source": source, "target": target, "imports": count, "breaker": breakers.get((source, target))}
             for (source, target), count in sorted(links.items())
         ],
     }
@@ -213,7 +247,10 @@ def graphs(record: dict[str, Any]) -> list[dict[str, Any]]:
             "modules": graph.get("modules"),
             "edges": graph["edges"],
             "cycle_breakers": graph.get("cycle_breakers", []),
+            "runtime_cycle_breakers": graph.get("runtime_cycle_breakers"),
+            "type_only_cycle_breakers": _type_only_breakers(graph),
             "cycles": [len(group) for group in graph.get("cycles", [])],
+            "runtime_cycles": [len(group) for group in graph["runtime_cycles"]] if "runtime_cycles" in graph else None,
             **_drawn(language, graph),
         }
         for key, label, language, graph in _measured_graphs(record)

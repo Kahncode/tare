@@ -423,6 +423,30 @@ def _graph_tsconfig(folder: Path) -> Path | None:
     return configs[0] if configs else folder / "tsconfig.json"
 
 
+# dependency-cruiser's types of a dependency nothing is loaded for at run time: `import type` and `export type`,
+# `import("./x").T` in a type, and the `/// <reference>` directives
+TYPE_ONLY = {"type-only", "type-import", "triple-slash-file-reference", "triple-slash-type-reference"}
+
+
+def _default_import(source: str, specifier: str) -> bool:
+    """
+    Whether the source imports the specifier's default export beside named ones: `import b, { type B } from "./b"`,
+    which dependency-cruiser marks type-only when every named one is a type, though `b` is a value.
+    """
+    statement = rf"""^\s*import\s+[\w$]+\s*,\s*\{{[^}}]*\}}\s*from\s*["']{re.escape(specifier)}["']"""
+    return re.search(statement, source, re.MULTILINE) is not None
+
+
+def _is_type_only(folder: Path, source: str, dependency: dict[str, Any]) -> bool:
+    return not TYPE_ONLY.isdisjoint(dependency["dependencyTypes"]) and not _default_import(
+        read_text(folder / source), dependency["module"]
+    )
+
+
+def _loops(files: list[str], imports: list[import_graph.Import]) -> import_graph.Loops:
+    return import_graph.Loops(import_graph.nominate(files, imports), import_graph.cycles(set(imports)))
+
+
 def _module_graph(folder: Path, relative: list[str]) -> dict[str, Any]:
     """
     The imports between the project's own app files (type-only ones included, as grimp counts Python's), from
@@ -430,7 +454,8 @@ def _module_graph(folder: Path, relative: list[str]) -> dict[str, Any]:
     out.
     """
     if not relative:
-        return import_graph.summarize([], [], [], [])
+        nothing = import_graph.Loops([], [])
+        return import_graph.summarize([], [], [], nothing, nothing)
     entries = sorted({path.split("/")[0] for path in relative})
     argv = ["depcruise", *entries, "--output-type", "json", "--no-config", "--do-not-follow", "node_modules"]
     argv.append("--ts-pre-compilation-deps")
@@ -443,17 +468,23 @@ def _module_graph(folder: Path, relative: list[str]) -> dict[str, Any]:
     except (ValueError, KeyError) as error:
         raise ToolFailedError(_failure(done)) from error
     own = set(relative)
-    imports = sorted(
+    # one entry per way a file imports another, so an import made both ways is among the runtime ones
+    found = [
+        (module["source"], dependency)
+        for module in cruised
+        if module["source"] in own
+        for dependency in module.get("dependencies", ())
+        if dependency.get("resolved") in own and dependency["resolved"] != module["source"]
+    ]
+    imports = sorted({(source, dependency["resolved"]) for source, dependency in found})
+    runtime = sorted(
         {
-            (module["source"], dependency["resolved"])
-            for module in cruised
-            if module["source"] in own
-            for dependency in module.get("dependencies", ())
-            if dependency.get("resolved") in own and dependency["resolved"] != module["source"]
+            (source, dependency["resolved"])
+            for source, dependency in found
+            if not _is_type_only(folder, source, dependency)
         }
     )
-    groups = import_graph.cycles(set(imports))
-    return import_graph.summarize(relative, imports, import_graph.nominate(relative, imports), groups)
+    return import_graph.summarize(relative, imports, runtime, _loops(relative, imports), _loops(relative, runtime))
 
 
 # --- the plugin

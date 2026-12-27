@@ -319,6 +319,16 @@ def packages(layout: Layout) -> dict[str, tuple[str, str, str]]:
     return found
 
 
+def _loops(package: str, imports: list[import_graph.Import], breakers: list[list[str]]) -> import_graph.Loops:
+    """The cycles among the package's children, where grimp nominates the breakers."""
+    children = {
+        (import_graph.child_of(package, importer), import_graph.child_of(package, imported))
+        for importer, imported in imports
+    }
+    groups = import_graph.cycles({pair for pair in children if package not in pair})
+    return import_graph.Loops([(importer, imported) for importer, imported in breakers], groups)
+
+
 def _package_graph(layout: Layout, name: str, folder: str, root: str) -> dict[str, Any]:
     """One package's graph, built by grimp in a process of its own (`grimp_graph.py`)."""
     argv = [sys.executable, "-I", str(GRAPH_SCRIPT), name, str(layout.root / root)]
@@ -333,14 +343,14 @@ def _package_graph(layout: Layout, name: str, folder: str, root: str) -> dict[st
     built = json.loads(done.stdout)
     if "error" in built:
         return {"path": folder, **built}
-    modules = built["modules"]
-    imports = [tuple(pair) for pair in built["imports"]]
-    # the cycles among the package's children, where grimp nominates the breakers
-    children = {
-        (import_graph.child_of(name, importer), import_graph.child_of(name, imported)) for importer, imported in imports
-    }
-    groups = import_graph.cycles({pair for pair in children if name not in pair})
-    summary = import_graph.summarize(modules, imports, [tuple(pair) for pair in built["breakers"]], groups)
+    imports, runtime = ([tuple(pair) for pair in built[key]] for key in ("imports", "runtime_imports"))
+    summary = import_graph.summarize(
+        built["modules"],
+        imports,
+        runtime,
+        _loops(name, imports, built["breakers"]),
+        _loops(name, runtime, built["runtime_breakers"]),
+    )
     return {"package": name, "path": folder, **summary}
 
 

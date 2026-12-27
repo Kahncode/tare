@@ -214,5 +214,31 @@ def test_each_top_level_package_has_its_import_graph_and_cycle_breakers(tmp_path
         ["acme.shop.orders", "acme.shop.billing"],
         ["acme.shop.billing.invoice", "acme.shop.orders"],
     )
+    # every import runs: the runtime figures are the full ones
+    assert shop["runtime_cycles"] == shop["cycles"]
+    assert shop["runtime_cycle_breakers"] == shop["cycle_breakers"]
+    assert shop["type_only_imports"] == {}
     assert graphs["tool"]["imports"] == {"tool.run": ["tool"]}
     assert "shadows it" in graphs["email"]["error"]
+
+
+def test_a_loop_closed_under_type_checking_is_not_a_runtime_cycle(tmp_path: Path) -> None:
+    root = init(tmp_path / "repo")
+    guarded = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from app import {}\n"
+    files = {
+        "app/__init__.py": "",
+        "app/model.py": guarded.format("view"),
+        "app/view.py": "from app import model\n",
+        # both ways, the runtime one inside a function: it counts as a runtime import
+        "app/job.py": guarded.format("queue") + "def run():\n    from app import queue\n",
+        "app/queue.py": "from app import job\n",
+    }
+    commit(root, "2026-01-01T10:00:00", files)
+
+    graph = PythonPlugin().collect(detect(root))["import_graph"]["packages"]["app"]
+
+    assert graph["cycles"] == [["app.job", "app.queue"], ["app.model", "app.view"]]
+    assert len(graph["cycle_breakers"]) == 2
+    assert graph["runtime_cycles"] == [["app.job", "app.queue"]]
+    assert len(graph["runtime_cycle_breakers"]) == 1
+    assert graph["type_only_imports"] == {"app.model": ["app.view"]}

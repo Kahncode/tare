@@ -114,6 +114,16 @@ picks them, like import-linter's `drawgraph --show-cycle-breakers`; each `[impor
 of nodes that all reach one another, at the level the breakers are picked) and `imports` (each importing module and
 the modules it imports). It needs no import-linter contract.
 
+These count every import. Beside them, the figures of the imports there when the program runs: `type_only_imports`
+(the imports that are not, in the shape of `imports`), and `runtime_cycle_breakers` and `runtime_cycles` (as
+`cycle_breakers` and `cycles`, over the graph without the type-only imports). A loop in `cycles` and not in
+`runtime_cycles` needs a type-only import to close, so it is not there when the program runs. An import made both ways
+is a runtime one, and so is one inside a function. The runtime breakers are picked on their own graph, so they need not be
+among `cycle_breakers`. A snapshot taken before these fields existed lacks the three of them.
+
+The level cycles are measured at differs. Python's are between the children of a package, each counted with everything
+below it: a loop can exist between two folders with none between their files. TypeScript's are between files.
+
 ### Python
 
 - **Cognitive complexity** (complexipy): average, p95, max, distribution, functions over 15, and the `most_complex`.
@@ -138,8 +148,10 @@ the modules it imports). It needs no import-linter contract.
   is `acme.core`. grimp builds each one in a process of its own, with its source root on the path (reading the files,
   never importing them), over its modules alone: imports of other packages are left out. Its cycle breakers are
   picked between the package's children, each squashed with its descendants, and each is one real import between two
-  of them; its `cycles` are between children too. A package an installed module of the same name would shadow (one
-  named as a standard library module) is recorded as an error.
+  of them; its `cycles` are between children too. Its type-only imports are those grimp leaves out with
+  `exclude_type_checking_imports`: under `if TYPE_CHECKING:` or `if typing.TYPE_CHECKING:` (an `else` branch runs). A
+  package an installed module of the same name would shadow (one named as a standard library module) is recorded as an
+  error.
 
 ### TypeScript and JavaScript
 
@@ -167,7 +179,10 @@ one holding it. Over its TypeScript and JavaScript app and test files (generated
   imports between the project's app files (tests left out; type-only imports count, as grimp counts Python's),
   resolved through its tsconfig's `paths` (its own, or the referenced one setting `paths` or `baseUrl`); packages and
   files outside the project are left out. Its cycles and cycle breakers are between files, the breakers picked by
-  grimp's same algorithm.
+  grimp's same algorithm. Type-only are the imports dependency-cruiser marks so (`import type`, `export type`, braces
+  holding only `type` names), a type's `import("./x").T` and `/// <reference>` directives. A default import beside such
+  braces (`import b, { type B } from "./b"`) is a runtime one, whatever dependency-cruiser marks. A plain `import` of
+  what turns out to be a type counts as a runtime one: tare reads how the import is written.
 
 The tools are found on PATH, and the ESLint packages with `npm root -g`, or in the `node_modules` folder
 `TARE_NODE_MODULES` names. type-coverage needs TypeScript 6's compiler API, which TypeScript 7 does not export.
@@ -192,11 +207,15 @@ linear scale, and a light or dark theme (the system's by default). Its sections:
   complexity is drawn for Python and for each TypeScript or JavaScript project apart, one colour each, as averages and
   p95 of several projects do not combine. Python and the projects with the most functions take seven colours at most;
   of the other projects only the max is drawn, over all of them. A project without a function has no line.
-- **Dependencies**: the import edges and the cycle breakers of each Python package and TypeScript project over time,
-  and the largest fan-in and fan-out of a module; then, for the last day, the module graph of the package or project
+- **Dependencies**: the import edges of each Python package and TypeScript project over time; its cycle breakers, the
+  runtime ones solid, the type-only ones dashed and those of all imports dotted (an older day has only these, and
+  leaves a gap in the others); and the largest fan-in and fan-out of a module. The type-only breakers are the
+  `cycle_breakers` that break no runtime loop: those that are type-only imports, and those between two nodes no runtime
+  cycle holds together. Then, for the last day, the module graph of the package or project
   picked (the most tangled first), drawn with Cytoscape.js (from jsDelivr, with its integrity hash): zoom with the
-  wheel, pan by dragging, click a module for what it imports and what imports it; cycle breakers are the thick red
-  links, and listed below it, beside every graph's counts. A Python package is drawn between its children (each
+  wheel, pan by dragging, click a module for what it imports and what imports it; runtime cycle breakers
+  are the thick red links and type-only ones the thick dashed purple links (all red when the day does not tell them
+  apart), listed below it, beside every graph's counts. A Python package is drawn between its children (each
   squashed with its descendants, as import-linter draws it), a TypeScript project between its files. `data.json`
   holds the graphs of the last day alone, and every day's counts.
 - **Detected layout** of any day, and the tool versions per day.
