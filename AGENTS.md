@@ -24,7 +24,8 @@ These hold across the whole codebase. A change that breaks one is a bug, even if
   any repository with no setup.
 - **tare measures, never enforces.** No exit code, warning or threshold depends on a metric's value.
 - **Collection never fails on a tool.** A collector or plugin whose tool is missing or crashes records
-  `{"error": ...}` (or `{"skipped": ...}` where it does not apply) in its place, and the rest is measured. Record the
+  `{"error": ...}` (or `{"skipped": ...}` where it does not apply) in its place, and the rest is measured. Name the
+  `tool` beside the error or above it: the gaps announced on a run (`gaps.py`) are found and grouped by it. Record the
   tool's version in the snapshot's `tools`.
 - **tare never downloads anything.** Tools are found on PATH (and Node.js packages with `npm root -g` or
   `TARE_NODE_MODULES`). The only exception is the measured project's own packages, which the TypeScript plugin
@@ -48,7 +49,8 @@ These hold across the whole codebase. A change that breaks one is a bug, even if
   listed in `PLUGINS` (`plugins/__init__.py`).
 - A new chart: its numbers in `site/series.py` (keep `data.json` small: only what the chart draws), its drawing in
   `site/static/`. The page is vanilla JS. Third-party scripts come from jsDelivr with an integrity hash.
-- A tool installed by the Action: pinned to a version in `action.yml`, with a checksum for downloads.
+- A tool installed by the Action: pinned to a version in `action.yml`, with a checksum for downloads, and at the same
+  version where the tests run: `.github/workflows/ci.yaml` and `.fact/sandboxes/tare/Dockerfile`.
 
 ## Tests
 
