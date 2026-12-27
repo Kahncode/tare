@@ -1,0 +1,24 @@
+# The project's fact config (docs: https://sofact.dev/docs/agents/), from onboarding's starter.
+# `extends: stock`: its workflows, hooks and prompts are fact's own, which a file of this .fact/ at the same
+# path replaces whole.
+name: tare
+fact: '>=0.35'
+extends: stock
+repositories:
+- full_name: Kahncode/tare
+  role: app
+  default_branch: main
+task_source:
+  type: github
+  repo: Kahncode/tare
+workflows:
+  plan: plan
+planning:
+  direct_paths:
+  - docs/**
+  - '*.md'
+pools:
+- name: default
+# sandboxes/tare/: fact's stock image with the measuring tools the tests run
+default_sandbox: tare
+classify: {}

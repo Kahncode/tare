@@ -1,0 +1,12 @@
+# This repository's commands, each an argv list, run in its clone in the run's workspace: the ones of AGENTS.md
+# (Commands), as the repository has no CI workflow.
+setup:
+  - [uv, sync, --locked]
+# Both fix what they can (`fix = true` in pyproject.toml), and fact commits what they changed.
+lint:
+  - [uv, run, ruff, check, .]
+  - [uv, run, ruff, format, .]
+# With TARE_REQUIRE_TOOLS a test whose tool is missing fails instead of skipping: sandboxes/tare/ has them all.
+test:
+  - [env, TARE_REQUIRE_TOOLS=1, uv, run, pytest]
+build: []
