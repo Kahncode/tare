@@ -41,4 +41,7 @@ case "$name" in
     esac
     ;;
 esac
+# Yarn 2+ writes a lockfile its own way at almost every minor version, so a frozen one would be refused: let it be
+# rewritten, in tare's temporary worktree. The versions it locks stay.
+export YARN_ENABLE_IMMUTABLE_INSTALLS=false
 exec corepack "$name@$version" "$@"

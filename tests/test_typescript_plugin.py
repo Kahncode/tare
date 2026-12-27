@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -117,19 +118,23 @@ def test_a_tool_that_cannot_run_is_recorded(tmp_path: Path, monkeypatch: pytest.
 
 
 @pytest.mark.parametrize(
-    ("lockfile", "command"),
+    ("version", "lockfile", "command"),
     [
-        ("# yarn lockfile v1\n", "yarn install --frozen-lockfile --ignore-scripts"),
-        ("# generated\n\n__metadata:\n  version: 8\n", "yarn install --immutable --mode=skip-build"),
+        ("1.22.22", "# yarn lockfile v1\n", "yarn install --frozen-lockfile --ignore-scripts"),
+        ("2.4.3", "# generated\n\n__metadata:\n  version: 4\n", "yarn install --skip-builds"),
+        ("3.0.2", "# generated\n\n__metadata:\n  version: 4\n", "yarn install --mode=skip-build"),
     ],
 )
-def test_yarn_installs_with_the_flags_its_lockfiles_version_takes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lockfile: str, command: str
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in for yarn is a shell script")
+def test_yarn_installs_with_the_flags_its_version_takes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str, lockfile: str, command: str
 ) -> None:
     write(tmp_path, {"web/package.json": '{"dependencies": {"left-pad": "1.3.0"}}', "web/yarn.lock": lockfile})
-    monkeypatch.setenv("PATH", str(tmp_path / "empty"))  # no yarn: the command is recorded, nothing downloaded
+    write(tmp_path / "bin", {"yarn": f"#!/bin/sh\necho {version}\n"})  # stands for the download
+    (tmp_path / "bin" / "yarn").chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
 
-    assert install(tmp_path, tmp_path / "web")["command"] == command
+    assert install(tmp_path, tmp_path / "web") == {"status": "installed", "command": command}
 
 
 @pytest.mark.usefixtures("requires_ts_tools")

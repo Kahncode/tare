@@ -121,8 +121,9 @@ one holding it. Over its TypeScript and JavaScript app and test files (generated
 
 - `packages`: knip and type-coverage read the project's packages, so when it declares some and has no
   `node_modules`, tare installs them in the measured worktree with its lockfile's package manager (pnpm, yarn, bun,
-  else npm; lifecycle scripts never run; Yarn 2 and later write a `node_modules` too, whatever linker the project
-  sets): `present`, `none`, `installed`, or `failed` with the error, the rest measured anyway.
+  else npm; lifecycle scripts never run, so Yarn 2.0 to 2.3, which cannot turn them off, are recorded as `failed`;
+  Yarn 2 and later write a `node_modules` too, whatever linker the project sets): `present`, `none`, `installed`, or
+  `failed` with the error, the rest measured anyway.
 - ESLint runs with tare's own config (`src/tare/plugins/eslint_metrics.cjs`), never the repository's, and with its
   inline `eslint-disable` comments off, so the numbers are the same whatever its ESLint setup: cognitive complexity
   per function (average, p95, max, distribution, functions over 15, the files the parser could not read), the
@@ -180,7 +181,8 @@ site depends only on the data and the title: built again from the same data, it 
    TypeScript plugin at pinned versions, those tare's own tests run with. pnpm and yarn run through Corepack
    (`action/package-manager.sh`), so each measured project's packages are installed with the version the nearest
    `packageManager` field at or above its lockfile names. Without the field, or when it names another package manager,
-   it is a pinned version that reads the lockfile: pnpm 7, 8 or 10, Yarn 1, 3 or 4. npm is Node.js's own; bun is not
+   it is a pinned version that reads the lockfile: pnpm 7, 8 or 10, Yarn 1, 3 or 4. That Yarn 3 or 4 may rewrite the
+   lockfile its own way in the measured worktree, the versions it locks unchanged. npm is Node.js's own; bun is not
    installed, so the packages of a project with a bun lockfile are recorded as `failed`.
 3. Measures every day not stored yet up to yesterday (UTC), so each stored day is whole, and a rerun the same day adds
    no file and deploys the same page. It then announces the gaps (below).

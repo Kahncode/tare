@@ -73,9 +73,13 @@ LOCKFILES = (
 )
 # Yarn 2 and later refuse Yarn 1's flags; only their lockfiles hold `__metadata`
 YARN_BERRY = re.compile(r"^__metadata:", re.MULTILINE)
-YARN_BERRY_INSTALL = ("yarn", "install", "--immutable", "--mode=skip-build")
-# Yarn 2 and later write no node_modules by default, which the tools read the packages from
-INSTALL_ENV = {"YARN_NODE_LINKER": "node-modules"}
+YARN_BERRY_INSTALL = ("yarn", "install", "--mode=skip-build")
+# Yarn 2.4's name for it. Before 2.4 nothing turns the project's own lifecycle scripts off (YARN_ENABLE_SCRIPTS is only
+# about its packages'): the flag is refused there, and the install recorded as failed
+YARN_2_INSTALL = ("yarn", "install", "--skip-builds")
+# Yarn 2 and later write no node_modules by default, which the tools read the packages from. Their lockfile is frozen
+# here and not by a flag, which would win over action/package-manager.sh
+INSTALL_ENV = {"YARN_NODE_LINKER": "node-modules", "YARN_ENABLE_IMMUTABLE_INSTALLS": "true"}
 NPM_INSTALL = ("npm", "install", "--ignore-scripts", "--no-audit", "--no-fund")
 DEPENDENCY_FIELDS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
 
@@ -202,6 +206,8 @@ def install(root: Path, folder: Path) -> dict[str, Any]:
     found = _lockfile(root, folder)
     where, command = found or (folder, NPM_INSTALL)
     try:
+        if command == YARN_BERRY_INSTALL and _run(["yarn", "--version"], where).stdout.startswith("2."):
+            command = YARN_2_INSTALL
         done = _run(list(command), where, env=INSTALL_ENV)
         error = _failure(done) if done.returncode != 0 else None
     except ToolFailedError as failed:
