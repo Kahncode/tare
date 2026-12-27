@@ -102,6 +102,38 @@ const TareCharts = (() => {
     return found.length ? Math.max(...found) : null;
   };
 
+  // Cognitive complexity: a colour for Python and each of the largest TypeScript projects (by their functions when last
+  // measured, so a failed last day drops none), a dash per figure. Of the other projects only the max combines exactly.
+  const FIGURES = [["max", []], ["p95", [6, 3]], ["avg", [2, 2]]];
+
+  function cognitiveLines(all) {
+    const pick = (bucket) => get(last(bucket), "structure.cognitive") || {};
+    const newest = {};
+    for (const day of all) {
+      for (const [key, found] of Object.entries(get(day, "structure.cognitive") || {})) if (found) newest[key] = found;
+    }
+    const projects = Object.keys(newest)
+      .filter((key) => key !== "python")
+      .sort((a, b) => newest[b].functions - newest[a].functions || a.localeCompare(b));
+    const own = [...(newest.python ? ["python"] : []), ...projects].slice(0, OWN_LINES);
+    const lines = own.flatMap((key, colour) =>
+      FIGURES.map(([figure, dash]) => {
+        const group = newest[key].label;
+        return { label: `${group} ${figure}`, group, colour, dash, value: (bucket) => pick(bucket)[key]?.[figure] ?? null };
+      }));
+    const rest = projects.filter((key) => !own.includes(key));
+    if (rest.length) {
+      const group = "other TypeScript projects";
+      const value = (bucket) => {
+        const day = pick(bucket);
+        const found = rest.filter((key) => key in day).map((key) => day[key]);
+        return found.length && found.every(Boolean) ? Math.max(...found.map((counts) => counts.max)) : null;
+      };
+      lines.push({ label: `${group} max`, group, colour: OWN_LINES, dash: [], value });
+    }
+    return lines;
+  }
+
   function distribution(path) {
     return (all) =>
       bucketLabels(all, path).map((label, index) => ({
@@ -127,6 +159,7 @@ const TareCharts = (() => {
   ];
 
   // Every chart: its section, title, a note on what it measures, its form, and its lines (`series(allDays)`).
+  // A line may set its `colour` (an index, else its position), its `dash` and its `group` (one legend entry for it).
   // `log`: the scale control applies; `stacked`: bars stacked; `weekly`: always by week, whatever the resolution.
   const CHARTS = [
     { section: "growth", title: "Lines of code", note: "Code lines (no blank or comment lines) per category", log: true,
@@ -151,15 +184,21 @@ const TareCharts = (() => {
       series: () => [{ label: "churn", value: sum("slop.churn") }] },
     { section: "slop", title: "Net growth per week", note: "Lines added minus removed, summed per week", type: "bar",
       weekly: true, series: () => [{ label: "net lines", value: sum("slop.net") }] },
-    { section: "slop", title: "Suppressions", note: "Python comments silencing a linter or the type checker",
+    { section: "slop", title: "Suppressions",
+      note: "Python, TypeScript and JavaScript comments silencing a linter or the type checker",
       log: true, series: () => [
         { label: "noqa", value: level("slop.suppressions.noqa") },
         { label: "type: ignore", value: level("slop.suppressions.type_ignore") },
+        { label: "eslint-disable", value: level("slop.suppressions.eslint_disable") },
+        { label: "@ts-ignore", value: level("slop.suppressions.ts_ignore") },
+        { label: "@ts-expect-error", value: level("slop.suppressions.ts_expect_error") },
+        { label: "@ts-nocheck", value: level("slop.suppressions.ts_nocheck") },
       ] },
     { section: "structure", title: "Cyclomatic complexity", note: "Per function (lizard), app and test code", log: true,
       series: () => summaryLines("structure.cyclomatic") },
-    { section: "structure", title: "Cognitive complexity", note: "Per Python function (complexipy)", log: true,
-      series: () => summaryLines("structure.cognitive") },
+    { section: "structure", title: "Cognitive complexity", log: true,
+      note: "Per function (complexipy, eslint-plugin-sonarjs): solid max, dashed p95, dotted avg",
+      series: cognitiveLines },
     { section: "structure", title: "Function length", note: "Lines per function (lizard)", log: true,
       series: () => summaryLines("structure.length") },
     { section: "structure", title: "Function length distribution", note: "Functions per length bucket, in lines",

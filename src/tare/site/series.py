@@ -34,6 +34,45 @@ def _growth(lines: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _python(record: dict[str, Any]) -> dict[str, Any]:
+    return record.get("plugins", {}).get("python") or {}
+
+
+def _typescript_projects(record: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """Each TypeScript or JavaScript project's folder and metrics, in order."""
+    return sorted(((record.get("plugins", {}).get("typescript") or {}).get("projects") or {}).items())
+
+
+def _project_label(project: str) -> str:
+    return f"{'root' if project == '.' else project} (TypeScript)"
+
+
+def _suppressions(record: dict[str, Any]) -> dict[str, int] | None:
+    """Each marker's count, the TypeScript ones summed over the projects; one a project lacks is left out, not summed."""
+    found = {name: count for name, count in (_python(record).get("suppressions") or {}).items() if type(count) is int}
+    projects = [measured.get("suppressions") or {} for _, measured in _typescript_projects(record)]
+    for name in sorted({name for counts in projects for name in counts}):
+        values = [counts.get(name) for counts in projects]
+        if all(type(value) is int for value in values):
+            found[name] = sum(values)
+    return found or None
+
+
+def _cognitive(record: dict[str, Any]) -> dict[str, dict[str, Any] | None]:
+    """
+    The cognitive complexity of Python (`python`) and of each TypeScript project (`typescript:<project>`), never
+    combined: averages and p95 do not add up. None where the tool failed; one without a function is left out.
+    """
+    measured = [("python", "Python", _python(record).get("cognitive_complexity"))]
+    for project, metrics in _typescript_projects(record):
+        measured.append((f"typescript:{project}", _project_label(project), metrics.get("cognitive_complexity")))
+    return {
+        key: {"label": label, "functions": found.get("functions"), **_summary(found)} if "max" in found else None
+        for key, label, found in measured
+        if found and found.get("functions") != 0
+    }
+
+
 def _slop(record: dict[str, Any]) -> dict[str, Any]:
     categories = record.get("lines", {}).get("by_category", {})
     measured = [categories.get(name, {}) for name in ("app", "test")]
@@ -41,7 +80,6 @@ def _slop(record: dict[str, Any]) -> dict[str, Any]:
     code = sum(counts.get("code", 0) for counts in measured)
     markdown = record.get("markdown", {})
     git = record.get("git", {})
-    python = record.get("plugins", {}).get("python")
     return {
         "markdown_lines": markdown.get("lines"),
         "comment_share": _ratio(comment, comment + code, scale=100, digits=2),
@@ -51,18 +89,17 @@ def _slop(record: dict[str, Any]) -> dict[str, Any]:
         "churn": git.get("added", 0) + git.get("removed", 0) if git else None,
         "net": git.get("net"),
         "commits": git.get("commits"),
-        "suppressions": python.get("suppressions") if python else None,
+        "suppressions": _suppressions(record),
     }
 
 
 def _structure(record: dict[str, Any]) -> dict[str, Any]:
     functions = record.get("functions", {})
-    python = record.get("plugins", {}).get("python") or {}
     file_size = record.get("lines", {}).get("file_size")
     return {
         "functions": functions.get("functions"),
         "cyclomatic": _summary(functions.get("cyclomatic")),
-        "cognitive": _summary(python.get("cognitive_complexity")),
+        "cognitive": _cognitive(record),
         "length": _summary(functions.get("length")),
         "file_size": _summary(file_size),
         "length_distribution": functions.get("length", {}).get("distribution"),
@@ -103,14 +140,12 @@ def _rework(record: dict[str, Any]) -> dict[str, Any]:
 
 def _measured_graphs(record: dict[str, Any]) -> list[tuple[str, str, str, dict[str, Any]]]:
     """Each module graph a day measured: its key (`python:<package>`, `typescript:<project>`), label and language."""
-    plugins = record.get("plugins", {})
     found = []
-    python = (plugins.get("python") or {}).get("import_graph") or {}
-    for name, graph in sorted(python.get("packages", {}).items()):
+    for name, graph in sorted((_python(record).get("import_graph") or {}).get("packages", {}).items()):
         found.append((f"python:{name}", name, "python", graph))
-    for project, measured in sorted(((plugins.get("typescript") or {}).get("projects") or {}).items()):
-        label = f"{'root' if project == '.' else project} (TypeScript)"
-        found.append((f"typescript:{project}", label, "typescript", measured.get("import_graph") or {}))
+    for project, measured in _typescript_projects(record):
+        graph = measured.get("import_graph") or {}
+        found.append((f"typescript:{project}", _project_label(project), "typescript", graph))
     return [entry for entry in found if isinstance(entry[3].get("edges"), int)]
 
 

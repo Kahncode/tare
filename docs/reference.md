@@ -153,12 +153,17 @@ linear scale, and a light or dark theme (the system's by default). Its sections:
 
 - **Growth**: code lines of app, test and docs; the test ratio; code lines per module.
 - **Slop signals**: markdown lines; comment share; agent instruction files (tokens); duplication; churn per day; net
-  growth per week; suppressions.
+  growth per week; suppressions, per marker: Python's `noqa` and `type: ignore`, and TypeScript and JavaScript's
+  `eslint-disable`, `@ts-ignore`, `@ts-expect-error` and `@ts-nocheck`, summed over the projects (a gap when one
+  project's count is missing).
 - **Rework**: the weekly rework rate at 14 and 30 days (reworked lines, % of the lines the week added, over its days
   whose window matured), the survived, moved and reworked shares at 14 and 30 days, and over the range picked, the
   rework of each module and the 20 files with the most reworked lines.
 - **Structure**: cyclomatic and cognitive complexity (avg, p95, max) next to function length; the function length and
-  file size distributions; the modules count and the size of the largest, median and smallest module.
+  file size distributions; the modules count and the size of the largest, median and smallest module. Cognitive
+  complexity is drawn for Python and for each TypeScript or JavaScript project apart, one colour each, as averages and
+  p95 of several projects do not combine. Python and the projects with the most functions take seven colours at most;
+  of the other projects only the max is drawn, over all of them. A project without a function has no line.
 - **Dependencies**: the import edges and the cycle breakers of each Python package and TypeScript project over time,
   and the largest fan-in and fan-out of a module; then, for the last day, the module graph of the package or project
   picked (the most tangled first), drawn with Cytoscape.js (from jsDelivr, with its integrity hash): zoom with the
@@ -168,8 +173,9 @@ linear scale, and a light or dark theme (the system's by default). Its sections:
   holds the graphs of the last day alone, and every day's counts.
 - **Detected layout** of any day, and the tool versions per day.
 
-A metric a day does not hold (an older snapshot, a language without the plugin that measures it) leaves a gap. The
-site depends only on the data and the title: built again from the same data, it is the same, byte for byte.
+A metric a day does not hold (an older snapshot, a language without the plugin that measures it) or whose tool failed
+leaves a gap, and a line without any value in the range picked is left out of its chart. The site depends only on the
+data and the title: built again from the same data, it is the same, byte for byte.
 
 ## The GitHub Action
 
