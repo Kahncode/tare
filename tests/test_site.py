@@ -151,7 +151,7 @@ def test_the_command_titles_the_page_and_refuses_a_missing_data_folder(tmp_path:
     assert main(["build-site", "--data", str(tmp_path / "absent"), "--out", str(out)]) == 1
 
 
-# A package's graph as the Python plugin records it: `run` and `steps` import each other through two modules
+# A package's graph as the Python plugin recorded it before the runtime figures: `run` and `steps` import each other through two modules
 PACKAGE_GRAPH = {
     "package": "acme.sdk",
     "path": "sdk/src/acme/sdk",
@@ -189,6 +189,8 @@ def test_a_day_holds_the_counts_of_each_module_graph() -> None:
             "modules": 5,
             "edges": 4,
             "cycle_breakers": 1,
+            "runtime_cycle_breakers": None,  # an older record: a gap
+            "type_only_cycle_breakers": None,
             "fan_in": 2,
             "fan_out": 2,
         },
@@ -197,6 +199,8 @@ def test_a_day_holds_the_counts_of_each_module_graph() -> None:
             "modules": 5,
             "edges": 4,
             "cycle_breakers": 0,
+            "runtime_cycle_breakers": None,
+            "type_only_cycle_breakers": None,
             "fan_in": 2,
             "fan_out": 2,
         },
@@ -214,9 +218,9 @@ def test_a_python_graph_is_drawn_between_the_packages_children_and_marks_its_bre
     ]
     # steps.agent -> steps.base stays inside `steps`; the breaker run -> steps.agent marks run -> steps
     assert python["links"] == [
-        {"source": "acme.sdk", "target": "acme.sdk.run", "imports": 1, "breaker": False},
-        {"source": "acme.sdk.run", "target": "acme.sdk.steps", "imports": 1, "breaker": True},
-        {"source": "acme.sdk.steps", "target": "acme.sdk.run", "imports": 1, "breaker": False},
+        {"source": "acme.sdk", "target": "acme.sdk.run", "imports": 1, "breaker": None},
+        {"source": "acme.sdk.run", "target": "acme.sdk.steps", "imports": 1, "breaker": "unknown"},
+        {"source": "acme.sdk.steps", "target": "acme.sdk.run", "imports": 1, "breaker": None},
     ]
     assert python["cycle_breakers"] == [["acme.sdk.run", "acme.sdk.steps.agent"]]
     assert python["cycles"] == [2]
@@ -224,6 +228,38 @@ def test_a_python_graph_is_drawn_between_the_packages_children_and_marks_its_bre
         {"id": "src/a.ts", "modules": 1, "label": "a.ts"},
         {"id": "src/b.ts", "modules": 1, "label": "b.ts"},
     ]
+
+
+def test_the_breakers_of_runtime_loops_and_of_type_only_ones_are_told_apart() -> None:
+    graph = {
+        **PACKAGE_GRAPH,
+        "package": "app",
+        "imports": {
+            "app.a": ["app.b"],
+            "app.b": ["app.a", "app.c"],
+            "app.c": ["app.b", "app.d.x"],
+            "app.d.y": ["app.c"],
+        },
+        "type_only_imports": {"app.b": ["app.c"], "app.d.y": ["app.c"]},
+        # b -> c is type-only; c -> d.x runs, but only the type import d.y -> c closes its loop; b -> a and a -> b break
+        # the same runtime loop, each nominated on its own graph
+        "cycle_breakers": [["app.b", "app.a"], ["app.b", "app.c"], ["app.c", "app.d.x"]],
+        "cycles": [["app.a", "app.b", "app.c", "app.d"]],
+        "runtime_cycle_breakers": [["app.a", "app.b"]],
+        "runtime_cycles": [["app.a", "app.b"]],
+    }
+    record = {"date": "2026-01-01", "plugins": {"python": {"import_graph": {"packages": {"app": graph}}}}}
+
+    counts = point(record)["dependencies"]["python:app"]
+    drawn = graphs(record)[0]
+
+    assert (counts["runtime_cycle_breakers"], counts["type_only_cycle_breakers"]) == (1, 2)
+    assert drawn["type_only_cycle_breakers"] == [["app.b", "app.c"], ["app.c", "app.d.x"]]
+    assert {(link["source"], link["target"]): link["breaker"] for link in drawn["links"] if link["breaker"]} == {
+        ("app.a", "app.b"): "runtime",
+        ("app.b", "app.c"): "type-only",
+        ("app.c", "app.d"): "type-only",
+    }
 
 
 def test_the_site_holds_the_module_graphs_of_the_last_day_alone(tmp_path: Path) -> None:

@@ -58,11 +58,12 @@ const TareCharts = (() => {
   };
 
   // The largest entries of the last day keep their own line (and colour, whatever the range); the rest is "other".
-  // `pick(day)` gives a day's value per name (null when it holds none), `labelOf(name)` a line's label.
+  // `pick(day)` gives a day's value per name (null when it holds none), `labelOf(name)` a line's label, `rank(day)` the
+  // values the names are ranked by.
   const OWN_LINES = 7;
 
-  function rankedLines(all, pick, labelOf) {
-    const latest = (all.length && pick(all[all.length - 1])) || {};
+  function rankedLines(all, pick, labelOf, rank = pick) {
+    const latest = (all.length && rank(all[all.length - 1])) || {};
     const ranked = Object.keys(latest).sort((a, b) => latest[b] - latest[a] || a.localeCompare(b));
     const own = ranked.slice(0, OWN_LINES);
     const lines = own.map((name) => ({ label: labelOf(name), value: (bucket) => pick(last(bucket))?.[name] ?? null }));
@@ -70,9 +71,8 @@ const TareCharts = (() => {
       const rest = (bucket) => {
         const found = pick(last(bucket));
         if (!found) return null;
-        return Object.entries(found)
-          .filter(([name]) => !own.includes(name))
-          .reduce((total, [, value]) => total + (value ?? 0), 0);
+        const values = Object.entries(found).filter(([name]) => !own.includes(name)).map(([, value]) => value);
+        return values.includes(null) ? null : values.reduce((total, value) => total + value, 0);
       };
       lines.push({ label: "other", value: rest });
     }
@@ -82,17 +82,30 @@ const TareCharts = (() => {
   const moduleLines = (all) =>
     rankedLines(all, (day) => day.growth.modules, (name) => (name === "." ? ". (root)" : name));
 
-  // Per package or project (Python packages, TypeScript projects), one count of its module graph.
-  function graphLines(field) {
+  // Per package or project (Python packages, TypeScript projects), one count of its module graph; the largest are
+  // those of the count `ranked`.
+  function graphLines(field, ranked = field) {
     return (all) => {
       const latest = all.length ? all[all.length - 1].dependencies || {} : {};
-      const pick = (day) => {
+      const counts = (name) => (day) => {
         if (!day.dependencies || !Object.keys(day.dependencies).length) return null;
-        return Object.fromEntries(Object.entries(day.dependencies).map(([key, counts]) => [key, counts[field]]));
+        return Object.fromEntries(Object.entries(day.dependencies).map(([key, found]) => [key, found[name]]));
       };
-      return rankedLines(all, pick, (key) => latest[key]?.label ?? key);
+      return rankedLines(all, counts(field), (key) => latest[key]?.label ?? key, counts(ranked));
     };
   }
+
+  // Cycle breakers: a colour per package or project, a dash per kind. An older day only has the breakers of all imports.
+  const BREAKERS = [
+    ["runtime", "runtime_cycle_breakers", []],
+    ["type-only", "type_only_cycle_breakers", [6, 3]],
+    ["all imports", "cycle_breakers", [2, 2]],
+  ];
+
+  const breakerLines = (all) =>
+    BREAKERS.flatMap(([kind, field, dash]) =>
+      graphLines(field, "cycle_breakers")(all).map((line, colour) =>
+        ({ ...line, label: `${line.label} ${kind}`, group: line.label, colour, dash })));
 
   // The largest value of a count over every package and project of the bucket's last day.
   const graphMax = (field) => (bucket) => {
@@ -225,7 +238,9 @@ const TareCharts = (() => {
     { section: "dependencies", title: "Import edges", note: "Imports between the modules of each package or project",
       log: true, series: graphLines("edges") },
     { section: "dependencies", title: "Cycle breakers",
-      note: "Imports whose removal would leave each package or project without cycles", series: graphLines("cycle_breakers") },
+      note: "Imports whose removal would leave no cycle: solid in the loops there at run time, dashed in those only "
+        + "type imports close, dotted over all imports",
+      series: breakerLines },
     { section: "dependencies", title: "Fan-in and fan-out",
       note: "Most modules importing one module, and most modules one module imports", series: () => [
         { label: "max fan-in", value: graphMax("fan_in") },

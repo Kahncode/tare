@@ -344,6 +344,10 @@ button {
   font-weight: 600;
 }
 
+.breaker.type-only {
+  color: var(--series-7);
+}
+
 #graph-tables {
   grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
   overflow-wrap: anywhere;

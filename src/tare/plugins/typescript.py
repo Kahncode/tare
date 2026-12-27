@@ -423,17 +423,30 @@ def _graph_tsconfig(folder: Path) -> Path | None:
     return configs[0] if configs else folder / "tsconfig.json"
 
 
-def _module_graph(folder: Path, relative: list[str]) -> dict[str, Any]:
+# dependency-cruiser's types of a dependency nothing is loaded for at run time: `import type` and `export type`,
+# `import("./x").T` in a type, and the `/// <reference>` directives
+TYPE_ONLY = {"type-only", "type-import", "triple-slash-file-reference", "triple-slash-type-reference"}
+
+
+def _default_import(source: str, specifier: str) -> bool:
     """
-    The imports between the project's own app files (type-only ones included, as grimp counts Python's), from
-    dependency-cruiser over their top-level folders and files; packages, tests, generated and untracked files left
-    out.
+    Whether the source imports the specifier's default export beside named ones: `import b, { type B } from "./b"`,
+    which dependency-cruiser marks type-only when every named one is a type, though `b` is a value.
     """
-    if not relative:
-        return import_graph.summarize([], [], [], [])
+    statement = rf"""^\s*import\s+[\w$]+\s*,\s*\{{[^}}]*\}}\s*from\s*["']{re.escape(specifier)}["']"""
+    return re.search(statement, source, re.MULTILINE) is not None
+
+
+def _is_type_only(folder: Path, source: str, dependency: dict[str, Any]) -> bool:
+    return not TYPE_ONLY.isdisjoint(dependency["dependencyTypes"]) and not _default_import(
+        read_text(folder / source), dependency["module"]
+    )
+
+
+def _cruise(folder: Path, relative: list[str], *options: str) -> list[tuple[str, dict[str, Any]]]:
+    """Each importing file with a dependency of it, among the given files, from their top-level folders and files."""
     entries = sorted({path.split("/")[0] for path in relative})
-    argv = ["depcruise", *entries, "--output-type", "json", "--no-config", "--do-not-follow", "node_modules"]
-    argv.append("--ts-pre-compilation-deps")
+    argv = ["depcruise", *entries, "--output-type", "json", "--no-config", "--do-not-follow", "node_modules", *options]
     config = _graph_tsconfig(folder)
     if config is not None:
         argv += ["--ts-config", config.relative_to(folder).as_posix()]
@@ -443,17 +456,56 @@ def _module_graph(folder: Path, relative: list[str]) -> dict[str, Any]:
     except (ValueError, KeyError) as error:
         raise ToolFailedError(_failure(done)) from error
     own = set(relative)
-    imports = sorted(
-        {
-            (module["source"], dependency["resolved"])
-            for module in cruised
-            if module["source"] in own
-            for dependency in module.get("dependencies", ())
-            if dependency.get("resolved") in own and dependency["resolved"] != module["source"]
-        }
-    )
-    groups = import_graph.cycles(set(imports))
-    return import_graph.summarize(relative, imports, import_graph.nominate(relative, imports), groups)
+    return [
+        (module["source"], dependency)
+        for module in cruised
+        if module["source"] in own
+        for dependency in module.get("dependencies", ())
+        if dependency.get("resolved") in own and dependency["resolved"] != module["source"]
+    ]
+
+
+def _runtime_imports(
+    folder: Path, relative: list[str], found: list[tuple[str, dict[str, Any]]]
+) -> set[import_graph.Import]:
+    """
+    The imports there at run time, among those found before compilation. dependency-cruiser lists a file's type-only
+    statements (`import type`) apart from its other imports of the same module, but keeps only the first of the
+    others: an `import("./x").T` type hides a later `await import("./x")`. Where such a type is all there is, the
+    compiled code tells, as it holds no types: a second run, only when needed.
+    """
+    runtime = {
+        (source, dependency["resolved"])
+        for source, dependency in found
+        if not _is_type_only(folder, source, dependency)
+    }
+    unsure = {
+        (source, dependency["resolved"])
+        for source, dependency in found
+        if "type-import" in dependency["dependencyTypes"]
+    } - runtime
+    if unsure:
+        runtime |= unsure & {(source, dependency["resolved"]) for source, dependency in _cruise(folder, relative)}
+    return runtime
+
+
+def _loops(files: list[str], imports: list[import_graph.Import]) -> import_graph.Loops:
+    return import_graph.Loops(import_graph.nominate(files, imports), import_graph.cycles(set(imports)))
+
+
+def _module_graph(folder: Path, relative: list[str]) -> dict[str, Any]:
+    """
+    The imports between the project's own app files (type-only ones included, as grimp counts Python's), from
+    dependency-cruiser over their top-level folders and files; packages, tests, generated and untracked files left
+    out.
+    """
+    if not relative:
+        nothing = import_graph.Loops([], [])
+        return import_graph.summarize([], [], [], nothing, nothing)
+    found = _cruise(folder, relative, "--ts-pre-compilation-deps")
+    imports = sorted({(source, dependency["resolved"]) for source, dependency in found})
+    runtime = sorted(_runtime_imports(folder, relative, found))
+    return import_graph.summarize(relative, imports, runtime, _loops(relative, imports), _loops(relative, runtime))
 
 
 # --- the plugin

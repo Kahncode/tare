@@ -244,12 +244,18 @@
     );
   }
 
-  // What one module imports and what imports it, each with the number of imports and whether a cycle breaker is one.
+  // What one module imports and what imports it, each with the number of imports and the cycle breaker among them.
+  const BREAKER_NAMES = { runtime: "runtime cycle breaker", "type-only": "type-only cycle breaker", unknown: "cycle breaker" };
+
+  function breakerMark(kind) {
+    return kind ? el("span", { className: `breaker ${kind}`, textContent: ` ${BREAKER_NAMES[kind]}` }) : "";
+  }
+
   function drawPicked(graph, id) {
     if (id == null) return graphHint();
     const labels = Object.fromEntries(graph.nodes.map((node) => [node.id, node]));
     const row = (other, link) => el("tr", {}, [
-      el("td", { title: other }, [labels[other]?.label ?? other, link.breaker ? el("span", { className: "breaker", textContent: " cycle breaker" }) : ""]),
+      el("td", { title: other }, [labels[other]?.label ?? other, breakerMark(link.breaker)]),
       el("td", { className: "number" }, number(link.imports)),
     ]);
     const imports = graph.links.filter((link) => link.source === id).map((link) => row(link.target, link));
@@ -264,32 +270,49 @@
   }
 
   function graphTables(graph) {
-    const breakers = graph.cycle_breakers.map(([importer, imported]) =>
-      el("tr", {}, [el("td", { textContent: importer }), el("td", { textContent: imported })]));
+    const breakers = (name, pairs) => table(`${name} of ${graph.label} (${pairs.length})`, ["importer", "imported"],
+      pairs.map(([importer, imported]) =>
+        el("tr", {}, [el("td", { textContent: importer }), el("td", { textContent: imported })])));
+    const listed = graph.runtime_cycle_breakers
+      ? [breakers("Runtime cycle breakers", graph.runtime_cycle_breakers),
+        breakers("Type-only cycle breakers", graph.type_only_cycle_breakers)]
+      : [breakers("Cycle breakers", graph.cycle_breakers)];
     const counts = graphs().map((each) => el("tr", {}, [
       el("td", { textContent: each.label }),
       el("td", { className: "number" }, number(each.modules)),
       el("td", { className: "number" }, number(each.edges)),
       el("td", { className: "number" }, number(each.cycle_breakers.length)),
+      el("td", { className: "number" }, number(each.runtime_cycle_breakers?.length)),
+      el("td", { className: "number" }, number(each.type_only_cycle_breakers?.length)),
       el("td", { className: "number" }, number(each.cycles.length)),
+      el("td", { className: "number" }, number(each.runtime_cycles?.length)),
     ]));
     document.getElementById("graph-tables").replaceChildren(
-      table(`Cycle breakers of ${graph.label} (${breakers.length})`, ["importer", "imported"], breakers),
-      table("Every package and project", ["package", "modules", "edges", "cycle breakers", "cycles"], counts),
+      ...listed,
+      table("Every package and project", ["package", "modules", "edges", "cycle breakers", "runtime", "type-only", "cycles",
+        "runtime"], counts),
     );
   }
 
   function showGraph(index) {
     const graph = graphs()[index];
-    const level = graph.language === "python" ? "each node a child of the package, its descendants squashed into it"
-      : "each node a file";
+    const level = graph.language === "python"
+      ? "Cycles are between the children of the package, the nodes, each counted with everything below it: "
+        + "a loop can exist between two folders with none between their files."
+      : "Cycles are between files, the nodes.";
+    const breakers = graph.runtime_cycle_breakers
+      ? `${number(graph.runtime_cycle_breakers.length)} runtime cycle breakers drawn thick in red, `
+        + `${number(graph.type_only_cycle_breakers.length)} type-only ones dashed in purple`
+      : `${number(graph.cycle_breakers.length)} cycle breakers drawn thick in red`;
     document.getElementById("graph-note").textContent =
-      `${number(graph.nodes.length)} nodes, ${number(graph.links.length)} links (${level}); `
-      + `${number(graph.cycle_breakers.length)} cycle breakers drawn thick in red`;
+      `${number(graph.nodes.length)} nodes, ${number(graph.links.length)} links; ${breakers}. ${level}`;
     graphHint();
     graphTables(graph);
     TareGraph.draw(document.getElementById("graph"), graph, css, (id) => drawPicked(graph, id));
   }
+
+  // The loops there at run time come first; an older day only knows those of all imports.
+  const tangle = (graph) => (graph.runtime_cycle_breakers ?? graph.cycle_breakers).length;
 
   function fillGraphs() {
     const all = graphs();
@@ -299,13 +322,13 @@
     if (!all.length || typeof cytoscape === "undefined") return;
     const picker = document.getElementById("graph-package");
     picker.replaceChildren(...all.map((graph, index) => el("option", {
-      value: String(index), textContent: `${graph.label} (${number(graph.cycle_breakers.length)} cycle breakers)`,
+      value: String(index),
+      textContent: `${graph.label} (${number(tangle(graph))} ${graph.runtime_cycle_breakers ? "runtime " : ""}cycle breakers)`,
     })));
-    // the most tangled first: the most cycle breakers, then the most edges
+    // the most tangled first, then the most edges
     const first = all.reduce((best, graph, index) => {
       const top = all[best];
-      return graph.cycle_breakers.length > top.cycle_breakers.length
-        || (graph.cycle_breakers.length === top.cycle_breakers.length && graph.edges > top.edges) ? index : best;
+      return tangle(graph) > tangle(top) || (tangle(graph) === tangle(top) && graph.edges > top.edges) ? index : best;
     }, 0);
     picker.value = String(first);
     picker.addEventListener("change", () => showGraph(Number(picker.value)));
