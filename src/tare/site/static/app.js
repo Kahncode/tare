@@ -26,7 +26,7 @@
   }
 
   function colourOf(line, index) {
-    return line.ramp ? css(`--ramp-${Math.min(line.ramp, 6)}`) : css(`--series-${(index % 8) + 1}`);
+    return line.ramp ? css(`--ramp-${Math.min(line.ramp, 6)}`) : css(`--series-${((line.colour ?? index) % 8) + 1}`);
   }
 
   function dataset(spec, line, index, buckets) {
@@ -39,7 +39,24 @@
       return { ...common, ...gap, borderRadius: 2, maxBarThickness: 24 };
     }
     return { ...common, borderWidth: 2, pointRadius: buckets.length > 1 ? 0 : 4, pointHoverRadius: 5, spanGaps: false,
-      tension: 0 };
+      tension: 0, borderDash: line.dash ?? [] };
+  }
+
+  // One legend entry per group of lines, showing and hiding them together.
+  function groupedLegend(lines) {
+    const first = (index) => lines.findIndex((line) => line.group === lines[index].group) === index;
+    return {
+      generateLabels: (chart) => Chart.defaults.plugins.legend.labels.generateLabels(chart)
+        .filter((item) => first(item.datasetIndex))
+        .map((item) => ({ ...item, text: lines[item.datasetIndex].group })),
+      onClick: (event, item, legend) => {
+        const visible = !legend.chart.isDatasetVisible(item.datasetIndex);
+        lines.forEach((line, index) => {
+          if (line.group === lines[item.datasetIndex].group) legend.chart.setDatasetVisibility(index, visible);
+        });
+        legend.chart.update();
+      },
+    };
   }
 
   function options(spec, lines) {
@@ -47,13 +64,20 @@
     const grid = css("--grid");
     const log = spec.log && state.scale === "log";
     const axis = { ticks: { color: ink }, grid: { color: grid }, border: { color: css("--axis") } };
+    const labels = { color: ink, boxWidth: 12, boxHeight: 12 };
+    const legend = { display: lines.length > 1, position: "bottom", labels };
+    if (lines.some((line) => line.group)) {
+      const { generateLabels, onClick } = groupedLegend(lines);
+      Object.assign(labels, { generateLabels });
+      Object.assign(legend, { onClick });
+    }
     return {
       responsive: true,
       maintainAspectRatio: false,
       animation: false,
       interaction: { mode: "index", intersect: false },
       plugins: {
-        legend: { display: lines.length > 1, position: "bottom", labels: { color: ink, boxWidth: 12, boxHeight: 12 } },
+        legend,
         tooltip: { callbacks: { label: (item) => ` ${item.dataset.label}: ${number(item.raw)}` } },
       },
       scales: {
@@ -64,20 +88,23 @@
   }
 
   function drawChart(spec, card, days) {
-    const lines = spec.series(data.days);
     const buckets = TareCharts.buckets(days, spec.weekly ? "weekly" : state.resolution);
-    const datasets = lines.map((line, index) => dataset(spec, line, index, buckets));
+    // a line without a value in the range (a language the repository does not use) is left out, legend included
+    const measured = spec.series(data.days)
+      .map((line, index) => ({ line, set: dataset(spec, line, index, buckets) }))
+      .filter(({ set }) => set.data.some((value) => value != null));
     const plot = card.querySelector(".plot");
-    const measured = datasets.some((set) => set.data.some((value) => value != null));
     plot.replaceChildren();
-    if (!measured) {
+    if (!measured.length) {
       plot.append(el("p", { className: "missing", textContent: "Not measured in this range" }));
       return;
     }
     const canvas = el("canvas", { role: "img", ariaLabel: `${spec.title}: ${spec.note}` });
     plot.append(canvas);
     const labels = buckets.map((bucket) => bucket.label);
-    drawn.push(new Chart(canvas, { type: spec.type || "line", data: { labels, datasets }, options: options(spec, lines) }));
+    const datasets = measured.map(({ set }) => set);
+    const chartOptions = options(spec, measured.map(({ line }) => line));
+    drawn.push(new Chart(canvas, { type: spec.type || "line", data: { labels, datasets }, options: chartOptions }));
   }
 
   const WINDOWS = ["14", "30"];

@@ -26,7 +26,12 @@ def record(day: str, *, app: int, test: int) -> dict[str, Any]:
         "functions": {"functions": 4, "length": summary, "cyclomatic": summary},
         "duplication": {"percentage": 1.5, "duplicated_lines": 3},
         "markdown": {"lines": 40, "agent_instructions": {"tokens": 120}},
-        "plugins": {"python": {"cognitive_complexity": summary, "suppressions": {"noqa": 2, "type_ignore": 1}}},
+        "plugins": {
+            "python": {
+                "cognitive_complexity": {**summary, "functions": 4},
+                "suppressions": {"noqa": 2, "type_ignore": 1},
+            }
+        },
         "git": {"commits": 2, "added": 30, "removed": 10, "net": 20},
     }
 
@@ -45,7 +50,8 @@ def test_a_day_holds_the_numbers_of_each_section() -> None:
     assert found["slop"]["comment_share"] == 6.9  # 10 comment lines of 145
     assert found["slop"]["churn"] == 40
     assert found["slop"]["suppressions"] == {"noqa": 2, "type_ignore": 1}
-    assert found["structure"]["cognitive"] == {"avg": 2.5, "p95": 6, "max": 9}
+    python = {"label": "Python", "functions": 4, "avg": 2.5, "p95": 6, "max": 9}
+    assert found["structure"]["cognitive"] == {"python": python}
     assert found["structure"]["file_size_distribution"] == {"1-5": 3, ">50": 1}
     assert found["layout"]["languages"] == {"Python": 3}
 
@@ -71,8 +77,50 @@ def test_a_metric_a_day_does_not_hold_is_none_not_zero() -> None:
     assert found["growth"]["test_ratio"] is None
     assert found["slop"]["suppressions"] is None
     assert found["slop"]["churn"] is None
-    assert found["structure"]["cognitive"] is None
+    assert found["structure"]["cognitive"] == {}
     assert found["structure"]["file_size_distribution"] is None
+
+
+def web_project(maximum: int, **suppressions: int) -> dict[str, Any]:
+    return {
+        "cognitive_complexity": {"avg": 1.5, "p95": 4, "max": maximum, "functions": 10},
+        "suppressions": {"eslint_disable": 0, "ts_ignore": 0, **suppressions},
+    }
+
+
+def test_a_day_holds_the_web_projects_beside_python() -> None:
+    day = record("2026-01-01", app=90, test=45)
+    day["plugins"]["typescript"] = {
+        "projects": {"web": web_project(12, eslint_disable=3), ".": web_project(7, eslint_disable=2, ts_ignore=1)}
+    }
+
+    found = point(day)
+
+    assert found["slop"]["suppressions"] == {"noqa": 2, "type_ignore": 1, "eslint_disable": 5, "ts_ignore": 1}
+    cognitive = found["structure"]["cognitive"]
+    assert list(cognitive) == ["python", "typescript:.", "typescript:web"]
+    assert cognitive["typescript:web"] == {
+        "label": "web (TypeScript)",
+        "functions": 10,
+        "avg": 1.5,
+        "p95": 4,
+        "max": 12,
+    }
+
+
+def test_a_web_project_that_failed_or_holds_no_function_is_never_zero() -> None:
+    nothing = {"avg": 0, "p95": 0, "max": 0, "functions": 0}
+    failed = {"tool": "eslint", "error": "not installed"}
+    projects = {
+        "config": {**web_project(0, eslint_disable=1), "cognitive_complexity": nothing},
+        "old": {},
+        "web": {**web_project(0, eslint_disable=1), "cognitive_complexity": failed},
+    }
+
+    found = point({"date": "2026-01-01", "plugins": {"typescript": {"projects": projects}}})
+
+    assert found["structure"]["cognitive"] == {"typescript:web": None}
+    assert found["slop"]["suppressions"] is None  # `old` holds no count: a sum of the others would understate it
 
 
 def test_the_site_holds_every_day_in_order_and_is_the_same_when_built_again(tmp_path: Path) -> None:
