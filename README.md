@@ -65,13 +65,13 @@ Run `tare <command> --help` for every option.
 Each day is measured at that day's last commit. A day's record holds:
 
 - **Size**: files and lines of app code, tests and docs, per language and per module, and how large files get.
-- **Complexity**: function length, and cyclomatic and cognitive complexity.
+- **Complexity**: function length, cyclomatic complexity, and the worst functions by file and line.
 - **Duplication**: duplicated lines and the largest copied blocks.
 - **Activity**: commits, lines added and removed, and the largest commit of the day.
 - **Rework**: of the lines added on a day, how many are still there 14 and 30 days later, how many only moved, and
   how many were changed or deleted.
-- **Python and TypeScript extras**: dead code, suppression comments, type looseness (`Any`, casts), undeclared or
-  unused dependencies, and the import graph with its cycles.
+- **Python and TypeScript extras**: cognitive complexity, dead code and where it is, suppression comments, type
+  looseness (`Any`, casts), undeclared or unused dependencies, and the import graph with its cycles.
 
 The dashboard groups these into Growth, Slop signals, Rework, Structure and Dependencies, with an interactive module
 graph. It supports daily or weekly resolution, a log or linear scale, and light and dark themes.

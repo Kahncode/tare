@@ -27,6 +27,7 @@ from tare.detect import APP, GENERATED, TEST, Layout
 from tare.files import read_text
 from tare.plugins import import_graph
 from tare.stats import COMPLEXITY_BUCKETS, summary
+from tare.worst import most_complex, worst
 
 DEFAULT_CAP = 10  # ruff's default `max-complexity`
 COGNITIVE_LIMIT = 15  # complexipy's default
@@ -48,30 +49,50 @@ DEPTRY_CODES = {
 }
 
 
-def _cognitive(root: Path, files: list[str]) -> dict[str, Any]:
-    values = []
+def _cognitive(layout: Layout, files: list[str]) -> dict[str, Any]:
+    found = []
     for path in files:
         try:
-            values += [function.complexity for function in complexipy.file_complexity(str(root / path)).functions]
+            functions = complexipy.file_complexity(str(layout.root / path)).functions
         except Exception:  # noqa: BLE001, S112 (complexipy raises on a file it cannot parse; it is left out)
             continue
+        found += [
+            {"file": path, "line": function.line_start, "name": function.name, "value": function.complexity}
+            for function in functions
+        ]
+    values = [function["value"] for function in found]
     return {
         **summary(values, COMPLEXITY_BUCKETS),
         "functions": len(values),
         "limit": COGNITIVE_LIMIT,
         "over_limit": sum(value > COGNITIVE_LIMIT for value in values),
+        "most_complex": most_complex(layout, found),
     }
 
 
-def _dead_code(root: Path, files: list[str]) -> dict[str, Any]:
+def _dead_code(layout: Layout) -> dict[str, Any]:
+    paths = {(layout.root / path).resolve(): path for path in layout.paths(APP, language="Python")}  # as vulture's
     scavenger = vulture.Vulture()
-    scavenger.scavenge([str(root / path) for path in files])
+    scavenger.scavenge([str(path) for path in paths])
     found = scavenger.get_unused_code(min_confidence=DEAD_CODE_CONFIDENCE)
+    unused = [
+        {
+            "file": paths[item.filename],
+            "line": item.first_lineno,
+            "name": item.name,
+            "type": item.typ,
+            "confidence": item.confidence,
+            "lines": item.size,
+        }
+        for item in found
+        if item.filename in paths  # not one of vulture's own whitelists
+    ]
     return {
         "items": len(found),
         "lines": sum(item.size for item in found),
         "by_type": dict(sorted(Counter(item.typ for item in found).items())),
         "min_confidence": DEAD_CODE_CONFIDENCE,
+        "unused": worst(layout, unused, by=("confidence", "lines"), categories=(APP,)),
     }
 
 
@@ -308,8 +329,8 @@ class PythonPlugin:
         texts = {path: read_text(layout.root / path) for path in files}
         return {
             "files": len(files),
-            "cognitive_complexity": _cognitive(layout.root, files),
-            "dead_code": _dead_code(layout.root, layout.paths(APP, language="Python")),
+            "cognitive_complexity": _cognitive(layout, files),
+            "dead_code": _dead_code(layout),
             "suppressions": _suppressions(texts),
             "complexity_cap": _cap(layout.root, texts),
             "type_looseness": _type_looseness(texts),

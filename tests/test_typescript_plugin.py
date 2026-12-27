@@ -98,6 +98,59 @@ def test_typescript_metrics_whatever_the_repositorys_eslint_config(tmp_path: Pat
     assert broken["complexity_cap"] == bare["complexity_cap"]
 
 
+SHAPES = """\
+export const typed: (a: number) => number = (a) => (a ? 1 : 2);
+export class Shape {
+  @dec((x) => x)
+  area(a = () => 1) {
+    if (a) { return [1].map((v) => { if (v) { if (a) { return 1; } } return 2; }); }
+  }
+  field = function () { return this ? 1 : 2; };
+}
+export default function (a: number) { return a ? 1 : 2; }
+export enum Color { Red, Blue }
+export type Unused = string;
+"""
+
+
+@pytest.mark.usefixtures("requires_ts_tools")
+def test_the_worst_functions_and_dead_code_are_named(tmp_path: Path) -> None:
+    main = 'import { Color, Shape } from "./shapes";\nconsole.log(Color.Red, Shape);\n'
+    many = "".join(f"export const unused{index:02} = {index};\n" for index in range(25))
+    extra = {"app/src/shapes.ts": SHAPES, "app/src/index.ts": INDEX + main, "app/src/many.ts": many}
+    extra["app/src/index.ts"] += 'import "./many";\n'
+    extra["app/src/shapes.test.ts"] = SHAPES
+    root = project(tmp_path, "répo sitory", extra)
+
+    found = measure(root)
+
+    named = found["cognitive_complexity"]["most_complex"]
+    app = [(entry["line"], entry["name"], entry["value"]) for entry in named["app"] if "shapes" in entry["file"]]
+    assert app == [
+        (5, "(anonymous)", 3),
+        (1, "typed", 1),
+        (3, "area", 1),
+        (7, "field", 1),
+        (9, "(anonymous)", 1),
+    ]
+    assert {entry["file"] for entry in named["test"]} == {"app/src/shapes.test.ts"}
+    dead = found["dead_code"]
+    unused = dead["unused"]["app"]
+    assert unused[0] == {"file": "app/src/many.ts", "line": 1, "name": "unused00", "type": "export"}
+    assert len(unused) == 20 < dead["exports"]
+    assert (dead["types"], dead["enum_members"]) == (1, 1)
+
+    (root / "app/src/many.ts").write_text("export {};\n", encoding="utf-8")
+    entries = [(entry["name"], entry["type"]) for entry in measure(root)["dead_code"]["unused"]["app"]]
+    assert entries == [
+        ("typed", "export"),
+        ("default", "export"),
+        ("Color.Blue", "enum_member"),
+        ("Unused", "type"),
+        ("unusedExport", "export"),
+    ]
+
+
 def test_a_tool_that_cannot_run_is_recorded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = init(tmp_path / "repo")
     commit(root, "2026-01-01T10:00:00", PROJECT)

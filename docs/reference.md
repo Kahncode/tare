@@ -29,7 +29,8 @@ One JSON file per day, `data/YYYY-MM-DD.json`:
   `generated`), per language (with its categories) and per module, and `file_size`: the code lines per app and test
   file (average, p95, max, distribution); excluded files are left out
 - `functions` (lizard): count, length and cyclomatic complexity (average, p95, max, distribution) of the app and test
-  functions, also per category and per language; generated files are left out
+  functions, also per category and per language; generated files are left out; and the `longest` functions and the
+  `most_complex` ones (cyclomatic), each list as below
 - `duplication` (jscpd, default thresholds): duplicated lines and their share of the code, the number of duplicated
   blocks, the 20 largest, and per jscpd format; over app and test files, prose and data formats left out of the totals
 - `markdown`: markdown files, lines and bytes, and each agent instruction file (`AGENTS.md`, `CLAUDE.md`, wherever
@@ -37,6 +38,27 @@ One JSON file per day, `data/YYYY-MM-DD.json`:
 - `git`: the day's commits (merges left out), lines added and removed, net growth, files changed, the largest commit
 - `plugins`: the metrics of each language plugin whose language the tree has files of
 - `rework`, per matured window (`"14"`, `"30"` days): see below
+
+### The worst entries
+
+Some totals come with a list naming what is behind them, so a reader can open the right file:
+
+| List | `value` or what else an entry holds | Order, before file and line |
+| --- | --- | --- |
+| `functions.longest` | `value`: its length in lines | the longest first |
+| `functions.most_complex` | `value`: its cyclomatic complexity | the highest first |
+| `cognitive_complexity.most_complex`, in both plugins | `value`: its cognitive complexity, those of 0 left out | the highest first |
+| `dead_code.unused` in `python` | `type` (vulture's), `confidence` (%), `lines` | the most certain first, then the largest |
+| `dead_code.unused` in `typescript` | `type`: `export`, `type` or `enum_member` | none: knip gives no measure |
+
+Each is an object of two lists, `app` and `test`, of at most 20 entries each (Python's `dead_code.unused` holds `app`
+alone, as vulture reads the app files only). Every entry holds its `file` (POSIX, from the repository's root, for a
+project in a subfolder too), `line` and `name`, as the tool that found it gives them: complexipy names a method
+`Class::method`, and a decorated function starts at its first decorator, but in lizard's lists (`functions`). A function
+without a name is `(anonymous)`, an enum member is `Enum.member`, and the line is 0 where knip knows none. Entries that
+tie are ordered by file, then line, name and type, so the same commit gives the same lists. The totals beside a list
+count everything, what is past its limit included; knip's also count generated and excluded files, which no list names.
+Records written before these lists have none.
 
 ### Rework
 
@@ -94,8 +116,9 @@ the modules it imports). It needs no import-linter contract.
 
 ### Python
 
-- **Cognitive complexity** (complexipy): average, p95, max, distribution, functions over 15.
-- **Dead code** (vulture at 60% confidence, over the app files): items, lines, by type.
+- **Cognitive complexity** (complexipy): average, p95, max, distribution, functions over 15, and the `most_complex`.
+- **Dead code** (vulture at 60% confidence, over the app files): items, lines, by type, and the `unused` list naming
+  them.
 - **Suppressions**: `noqa` and `type: ignore` comments.
 - **Complexity cap**: the functions at and over ruff's C901 cap (mccabe's complexity, the cap read from the
   repository's ruff config, else 10).
@@ -126,12 +149,13 @@ one holding it. Over its TypeScript and JavaScript app and test files (generated
   `failed` with the error, the rest measured anyway.
 - ESLint runs with tare's own config (`src/tare/plugins/eslint_metrics.cjs`), never the repository's, and with its
   inline `eslint-disable` comments off, so the numbers are the same whatever its ESLint setup: cognitive complexity
-  per function (average, p95, max, distribution, functions over 15, the files the parser could not read), the
-  cyclomatic complexity of the `complexity_cap` (the cap read as text from the nearest ESLint config at or above the
-  project, never run; none when it sets no `complexity` rule), and the `as` casts (`as const` is none) and non-null
-  `!` assertions of `type_looseness`.
+  per function (average, p95, max, distribution, functions over 15, the `most_complex`, the files the parser could not
+  read), the cyclomatic complexity of the `complexity_cap` (the cap read as text from the nearest ESLint config at or
+  above the project, never run; none when it sets no `complexity` rule), and the `as` casts (`as const` is none) and
+  non-null `!` assertions of `type_looseness`.
 - `dead_code` (knip, the project's own knip config if any): unused files, the counts of unused exports, types and
-  enum members, the unused dependencies, the unlisted ones (imported, not declared) and unlisted binaries.
+  enum members and the `unused` list naming them, the unused dependencies, the unlisted ones
+  (imported, not declared) and unlisted binaries.
 - `suppressions`: the markers written after `//` or `/*` (a string holding one counts too).
 - `type_looseness.type_coverage` (type-coverage over the project's `tsconfig.json`, or each tsconfig a solution
   config references): identifiers, typed, `any` and the typed share; skipped without a `tsconfig.json`.

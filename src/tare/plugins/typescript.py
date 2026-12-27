@@ -24,6 +24,7 @@ from tare.detect import APP, GENERATED, TEST, Layout
 from tare.files import read_text
 from tare.plugins import import_graph
 from tare.stats import COMPLEXITY_BUCKETS, summary
+from tare.worst import most_complex, worst
 
 LANGUAGES = ("TypeScript", "JavaScript")
 COGNITIVE_LIMIT = 15  # sonarjs's default
@@ -174,6 +175,10 @@ def _relative(path: str, folder: str) -> str:
     return path if folder == "." else path[len(folder) + 1 :]
 
 
+def _from_root(path: str, project: str) -> str:
+    return path if project == "." else f"{project}/{path}"
+
+
 # --- the project's packages
 
 
@@ -230,15 +235,21 @@ def _eslint(folder: Path, files: list[str], modules: Path | None) -> dict[str, A
     return json.loads(done.stdout)
 
 
-def _cognitive(found: dict[str, Any]) -> dict[str, Any]:
+def _cognitive(layout: Layout, project: str, found: dict[str, Any]) -> dict[str, Any]:
     # sonarjs reports every function of a complexity above 0: the others are 0
-    values = [*found["cognitive"], *[0] * max(0, found["functions"] - len(found["cognitive"]))]
+    values = [
+        *(function["value"] for function in found["cognitive"]),
+        *[0] * max(0, found["functions"] - len(found["cognitive"])),
+    ]
     return {
         **summary(values, COMPLEXITY_BUCKETS),
         "functions": len(values),
         "limit": COGNITIVE_LIMIT,
         "over_limit": sum(value > COGNITIVE_LIMIT for value in values),
         "unparsed": found["unparsed"],
+        "most_complex": most_complex(
+            layout, ({**function, "file": _from_root(function["file"], project)} for function in found["cognitive"])
+        ),
     }
 
 
@@ -299,7 +310,30 @@ def _cap(root: Path, folder: Path, found: dict[str, Any]) -> dict[str, Any]:
 # --- knip
 
 
-def _knip(folder: Path, project: str) -> dict[str, Any]:
+# What knip finds unused in a file, by its name in the lists: the fields of its report
+UNUSED = {"export": ("exports", "nsExports"), "type": ("types", "nsTypes"), "enum_member": ("enumMembers",)}
+
+
+def _unused(issues: list[dict[str, Any]], project: str) -> list[dict[str, Any]]:
+    """Each unused export, type and enum member (`Enum.member`) of knip's report; line 0 where knip knows none."""
+    return [
+        {
+            "file": _from_root(issue["file"], project),
+            "line": entry.get("line") or 0,
+            "name": f"{entry['namespace']}.{entry['name']}"
+            if kind == "enum_member" and entry.get("namespace")
+            else entry["name"],
+            "type": kind,
+        }
+        for issue in issues
+        for kind, fields in UNUSED.items()
+        for field in fields
+        for entry in issue.get(field) or ()
+    ]
+
+
+def _knip(layout: Layout, project: str) -> dict[str, Any]:
+    folder = layout.root / project
     done = _run(["knip", "--reporter", "json", "--no-progress", "--no-exit-code", "--no-config-hints"], folder)
     if done.returncode != 0:
         raise ToolFailedError(_failure(done))
@@ -315,12 +349,12 @@ def _knip(folder: Path, project: str) -> dict[str, Any]:
     def count(*fields: str) -> int:
         return sum(len(issue.get(field) or ()) for issue in issues for field in fields)
 
-    prefix = "" if project == "." else f"{project}/"
     return {
-        "files": sorted(f"{prefix}{name}" for name in names("files")),
-        "exports": count("exports", "nsExports"),
-        "types": count("types", "nsTypes"),
-        "enum_members": count("enumMembers"),
+        "files": sorted(_from_root(name, project) for name in names("files")),
+        "exports": count(*UNUSED["export"]),
+        "types": count(*UNUSED["type"]),
+        "enum_members": count(*UNUSED["enum_member"]),
+        "unused": worst(layout, _unused(issues, project)),
         "dependencies": names("dependencies", "devDependencies", "optionalPeerDependencies"),
         "unlisted": names("unlisted"),  # imported, not declared
         "unlisted_binaries": names("binaries"),
@@ -453,9 +487,9 @@ def _project(layout: Layout, project: str, files: list[str], modules: Path | Non
         found = None
         measured["cognitive_complexity"] = measured["complexity_cap"] = {"tool": "eslint", "error": str(error)}
     if found is not None:
-        measured["cognitive_complexity"] = _cognitive(found)
+        measured["cognitive_complexity"] = _cognitive(layout, project, found)
         measured["complexity_cap"] = _cap(root, folder, found)
-    measured["dead_code"] = _guarded("knip", _knip, folder, project)
+    measured["dead_code"] = _guarded("knip", _knip, layout, project)
     measured["type_looseness"] = {
         "type_coverage": _guarded("type-coverage", _type_coverage, folder),
         "as_casts": found["casts"] if found else None,

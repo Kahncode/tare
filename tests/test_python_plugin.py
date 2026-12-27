@@ -29,6 +29,53 @@ def test_python_metrics(tmp_path: Path) -> None:
     assert cognitive["max"] == 2
 
 
+WORST = """\
+import json
+
+
+def small(a):
+    if a:
+        return 1
+
+
+class Big:
+    def deep(self, a):
+        for b in a:
+            if b:
+                return b
+        return None
+        print(a)
+"""
+
+
+def test_the_worst_functions_and_dead_code_are_named(tmp_path: Path) -> None:
+    root = init(tmp_path / "répo sitory")
+    commit(root, "2026-01-01T10:00:00", {"core/b.py": WORST, "core/a.py": WORST, "tests/test_a.py": WORST})
+
+    found = PythonPlugin().collect(detect(root))
+
+    named = found["cognitive_complexity"]["most_complex"]
+    assert [(entry["file"], entry["line"], entry["name"], entry["value"]) for entry in named["app"]] == [
+        ("core/a.py", 10, "Big::deep", 3),
+        ("core/b.py", 10, "Big::deep", 3),
+        ("core/a.py", 4, "small", 1),
+        ("core/b.py", 4, "small", 1),
+    ]
+    assert [entry["file"] for entry in named["test"]] == ["tests/test_a.py"] * 2
+    unused = found["dead_code"]["unused"]
+    assert set(unused) == {"app"}  # vulture reads no test
+    in_a = [entry for entry in unused["app"] if entry["file"] == "core/a.py"]
+    # the most certain first, then the largest
+    assert [(entry["type"], entry["confidence"], entry["lines"]) for entry in in_a] == [
+        ("unreachable_code", 100, 1),
+        ("import", 90, 1),
+        ("class", 60, 7),
+        ("method", 60, 6),
+        ("function", 60, 3),
+    ]
+    assert found["dead_code"]["items"] == len(unused["app"]) == 10
+
+
 def test_the_cap_is_ruffs_default_without_a_config(tmp_path: Path) -> None:
     assert ruff_cap(tmp_path) == (10, "ruff's default")
     (tmp_path / "ruff.toml").write_text("[mccabe]\nmax-complexity = 12\n", encoding="utf-8")
