@@ -127,7 +127,11 @@ the modules it imports). It needs no import-linter contract.
 - **Dependencies**, per project (a `pyproject.toml` folder, its nested projects left to their own run), deptry's
   findings: the modules imported but not declared (`missing`), the dependencies never imported (`unused`),
   `transitive`, `misplaced_dev` and `standard_library`. deptry maps modules to packages from tare's environment, not
-  the project's, so a package imported under another name (`pyjwt` as `jwt`) shows as both missing and unused.
+  the project's, so a package imported under another name (`pyjwt` as `jwt`) shows as both missing and unused. The
+  repository's own packages are left out of every finding: an imported module that is the top-level name of a package
+  of the import graph below (`acme` for `acme.core`), and a declared dependency that is the name of one of the
+  repository's `pyproject.toml` projects (`[project]` or `[tool.poetry]`, compared as normalized names: `Acme.Core` is
+  `acme-core`). So a third-party package sharing the repository's own namespace is not reported missing.
 - **Import graph** (`packages`, keyed by dotted name), for each top-level package: an app folder with an
   `__init__.py` whose parent has none. The folders between it and its source root (a `src` folder, a folder with a
   `pyproject.toml`, `setup.py` or `setup.cfg`, or the repository's root) are its namespace, so `core/src/acme/core`
