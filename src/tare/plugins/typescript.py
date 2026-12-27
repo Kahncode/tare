@@ -443,6 +443,52 @@ def _is_type_only(folder: Path, source: str, dependency: dict[str, Any]) -> bool
     )
 
 
+def _cruise(folder: Path, relative: list[str], *options: str) -> list[tuple[str, dict[str, Any]]]:
+    """Each importing file with a dependency of it, among the given files, from their top-level folders and files."""
+    entries = sorted({path.split("/")[0] for path in relative})
+    argv = ["depcruise", *entries, "--output-type", "json", "--no-config", "--do-not-follow", "node_modules", *options]
+    config = _graph_tsconfig(folder)
+    if config is not None:
+        argv += ["--ts-config", config.relative_to(folder).as_posix()]
+    done = _run(argv, folder)
+    try:
+        cruised = json.loads(done.stdout)["modules"]
+    except (ValueError, KeyError) as error:
+        raise ToolFailedError(_failure(done)) from error
+    own = set(relative)
+    return [
+        (module["source"], dependency)
+        for module in cruised
+        if module["source"] in own
+        for dependency in module.get("dependencies", ())
+        if dependency.get("resolved") in own and dependency["resolved"] != module["source"]
+    ]
+
+
+def _runtime_imports(
+    folder: Path, relative: list[str], found: list[tuple[str, dict[str, Any]]]
+) -> set[import_graph.Import]:
+    """
+    The imports there at run time, among those found before compilation. dependency-cruiser lists a file's type-only
+    statements (`import type`) apart from its other imports of the same module, but keeps only the first of the
+    others: an `import("./x").T` type hides a later `await import("./x")`. Where such a type is all there is, the
+    compiled code tells, as it holds no types: a second run, only when needed.
+    """
+    runtime = {
+        (source, dependency["resolved"])
+        for source, dependency in found
+        if not _is_type_only(folder, source, dependency)
+    }
+    unsure = {
+        (source, dependency["resolved"])
+        for source, dependency in found
+        if "type-import" in dependency["dependencyTypes"]
+    } - runtime
+    if unsure:
+        runtime |= unsure & {(source, dependency["resolved"]) for source, dependency in _cruise(folder, relative)}
+    return runtime
+
+
 def _loops(files: list[str], imports: list[import_graph.Import]) -> import_graph.Loops:
     return import_graph.Loops(import_graph.nominate(files, imports), import_graph.cycles(set(imports)))
 
@@ -456,34 +502,9 @@ def _module_graph(folder: Path, relative: list[str]) -> dict[str, Any]:
     if not relative:
         nothing = import_graph.Loops([], [])
         return import_graph.summarize([], [], [], nothing, nothing)
-    entries = sorted({path.split("/")[0] for path in relative})
-    argv = ["depcruise", *entries, "--output-type", "json", "--no-config", "--do-not-follow", "node_modules"]
-    argv.append("--ts-pre-compilation-deps")
-    config = _graph_tsconfig(folder)
-    if config is not None:
-        argv += ["--ts-config", config.relative_to(folder).as_posix()]
-    done = _run(argv, folder)
-    try:
-        cruised = json.loads(done.stdout)["modules"]
-    except (ValueError, KeyError) as error:
-        raise ToolFailedError(_failure(done)) from error
-    own = set(relative)
-    # one entry per way a file imports another, so an import made both ways is among the runtime ones
-    found = [
-        (module["source"], dependency)
-        for module in cruised
-        if module["source"] in own
-        for dependency in module.get("dependencies", ())
-        if dependency.get("resolved") in own and dependency["resolved"] != module["source"]
-    ]
+    found = _cruise(folder, relative, "--ts-pre-compilation-deps")
     imports = sorted({(source, dependency["resolved"]) for source, dependency in found})
-    runtime = sorted(
-        {
-            (source, dependency["resolved"])
-            for source, dependency in found
-            if not _is_type_only(folder, source, dependency)
-        }
-    )
+    runtime = sorted(_runtime_imports(folder, relative, found))
     return import_graph.summarize(relative, imports, runtime, _loops(relative, imports), _loops(relative, runtime))
 
 

@@ -181,8 +181,10 @@ one holding it. Over its TypeScript and JavaScript app and test files (generated
   files outside the project are left out. Its cycles and cycle breakers are between files, the breakers picked by
   grimp's same algorithm. Type-only are the imports dependency-cruiser marks so (`import type`, `export type`, braces
   holding only `type` names), a type's `import("./x").T` and `/// <reference>` directives. A default import beside such
-  braces (`import b, { type B } from "./b"`) is a runtime one, whatever dependency-cruiser marks. A plain `import` of
-  what turns out to be a type counts as a runtime one: tare reads how the import is written.
+  braces (`import b, { type B } from "./b"`) is a runtime one, whatever dependency-cruiser marks. So is an
+  `await import("./x")` beside an `import("./x").T` type, of which dependency-cruiser lists only the first: tare then
+  runs it a second time over the compiled code, which holds no types. A plain `import` of what turns out to be a type
+  counts as a runtime one: tare reads how the import is written.
 
 The tools are found on PATH, and the ESLint packages with `npm root -g`, or in the `node_modules` folder
 `TARE_NODE_MODULES` names. type-coverage needs TypeScript 6's compiler API, which TypeScript 7 does not export.

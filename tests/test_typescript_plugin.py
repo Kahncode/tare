@@ -236,6 +236,10 @@ def test_a_loop_closed_by_a_type_import_is_not_a_runtime_cycle(tmp_path: Path) -
         "both": 'import type { H } from "./hub";\nimport { h } from "./hub";\nexport const v = (x: H) => [x, h];\n',
         # dependency-cruiser marks this one type-only, though the default export is a value
         "default": 'import hub, {\n  type H,\n} from "./hub";\nexport const v = (h: H) => [h, hub];\n',
+        # dependency-cruiser lists only the type of these two imports
+        "lazy": 'let hub: typeof import("./hub") | undefined;\n'
+        'export const v = async () => (hub ??= await import("./hub"));\n',
+        "comment": 'export const v = (h: import("./hub").H) => h; // not `await import("./hub")`\n',
     }
     hub = "".join(f'import {{ v as {name}_ }} from "./{name}";\n' for name in ways)
     used = ", ".join(f"{name}_" for name in ways)
@@ -248,10 +252,11 @@ def test_a_loop_closed_by_a_type_import_is_not_a_runtime_cycle(tmp_path: Path) -
 
     graph = measure(root)["import_graph"]
 
-    assert graph["cycles"] == [["both.ts", "braces.ts", "default.ts", "hub.ts", "inline.ts", "statement.ts"]]
-    assert graph["runtime_cycles"] == [["both.ts", "default.ts", "hub.ts"]]
-    assert len(graph["runtime_cycle_breakers"]) == 2
-    assert graph["type_only_imports"] == {name: ["hub.ts"] for name in ("braces.ts", "inline.ts", "statement.ts")}
+    assert graph["cycles"] == [sorted(["hub.ts", *(f"{name}.ts" for name in ways)])]
+    assert graph["runtime_cycles"] == [["both.ts", "default.ts", "hub.ts", "lazy.ts"]]
+    assert len(graph["runtime_cycle_breakers"]) == 3
+    type_only = ("braces.ts", "comment.ts", "inline.ts", "statement.ts")
+    assert graph["type_only_imports"] == {name: ["hub.ts"] for name in type_only}
 
 
 def test_projects_are_package_folders_and_tsconfig_folders_outside_them(tmp_path: Path) -> None:
