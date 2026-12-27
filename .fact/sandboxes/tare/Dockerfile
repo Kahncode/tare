@@ -1,6 +1,6 @@
 # fact's stock image with the tools tare measures with, which its tests run (tests/conftest.py) and tare never
-# downloads itself: scc, jscpd and the TypeScript plugin's Node.js tools. scc, jscpd, dependency-cruiser and typescript
-# are at the versions of action.yml: change them together.
+# downloads itself: scc, jscpd and the TypeScript plugin's Node.js tools. All are at the
+# versions of action.yml and .github/workflows/ci.yaml: change them together.
 ARG FACT_STOCK_IMAGE
 FROM ${FACT_STOCK_IMAGE}
 USER root

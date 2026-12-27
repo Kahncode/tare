@@ -1,5 +1,6 @@
 # The checks of AGENTS.md (Commands) on every pull request and on main. Lint only reports here: `fix = true` in
-# pyproject.toml is for local runs. scc, jscpd, dependency-cruiser and typescript are at the versions of action.yml.
+# pyproject.toml is for local runs. scc, jscpd and the Node.js tools are at the versions of action.yml
+# and .fact/sandboxes/tare/Dockerfile: change them together.
 name: ci
 on:
   pull_request:
