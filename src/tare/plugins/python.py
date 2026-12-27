@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -47,6 +48,7 @@ DEPTRY_CODES = {
     "DEP004": "misplaced_dev",  # a dev dependency imported by the app
     "DEP005": "standard_library",  # a standard library module declared as a dependency
 }
+DECLARED = ("unused", "standard_library")  # these name a declared dependency, the others an imported module
 
 
 def _cognitive(layout: Layout, files: list[str]) -> dict[str, Any]:
@@ -213,6 +215,25 @@ def _projects(layout: Layout) -> list[str]:
     return sorted(found)
 
 
+def _normalized(name: str) -> str:
+    """A project's name as PyPI compares it: `Acme.Core` and `acme_core` are both `acme-core`."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _project_names(root: Path, projects: list[str]) -> set[str]:
+    """The normalized names the projects' `pyproject.toml` files give them, in `[project]` or `[tool.poetry]`."""
+    names = set()
+    for project in projects:
+        try:
+            data = tomllib.loads((root / project / "pyproject.toml").read_text(encoding="utf-8"))
+        except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+            continue
+        for section in (data.get("project"), data.get("tool", {}).get("poetry")):
+            if isinstance(section, dict) and isinstance(section.get("name"), str):
+                names.add(_normalized(section["name"]))
+    return names
+
+
 def _deptry_project(root: Path, project: str, nested: list[str]) -> dict[str, Any]:
     """Deptry's findings over one project, its nested projects left to their own run."""
     folder = root / project
@@ -238,19 +259,36 @@ def _deptry_project(root: Path, project: str, nested: list[str]) -> dict[str, An
     return {name: sorted(found) for name, found in modules.items()}
 
 
+def _third_party(findings: dict[str, list[str]], own_modules: set[str], own_projects: set[str]) -> dict[str, list[str]]:
+    """The findings without the repository's own packages: modules by import name, dependencies by project name."""
+    return {
+        kind: [
+            name
+            for name in names
+            if (_normalized(name) not in own_projects if kind in DECLARED else name not in own_modules)
+        ]
+        for kind, names in findings.items()
+    }
+
+
 def _dependencies(layout: Layout) -> dict[str, Any]:
     """
     Deptry over each Python project (a `pyproject.toml` folder): the modules imported but not declared and the
     declared dependencies never imported, among its other findings. It maps modules to packages from tare's own
     environment, not the project's, so a package whose module has another name may show as both missing and unused.
+    For the same reason it cannot tell which project provides a module of the repository's own (`acme.core` is `acme`
+    to it), so the repository's own packages are left out of the findings.
     """
     projects = _projects(layout)
+    own_modules = {name.partition(".")[0] for name, _, _ in packages(layout).values()}
+    own_projects = _project_names(layout.root, projects)
     found = {}
     for project in projects:
         nested = [
             other for other in projects if other != project and (project == "." or other.startswith(f"{project}/"))
         ]
-        found[project] = _deptry_project(layout.root, project, nested)
+        findings = _deptry_project(layout.root, project, nested)
+        found[project] = findings if "error" in findings else _third_party(findings, own_modules, own_projects)
     return {"tool": "deptry", "projects": found}
 
 

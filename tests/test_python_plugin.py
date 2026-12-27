@@ -127,6 +127,39 @@ def test_type_looseness_and_dependencies(tmp_path: Path) -> None:
     assert projects["tools"]["missing"] == ["yaml_free_pkg"]
 
 
+@pytest.mark.parametrize(
+    ("core", "api", "module"),
+    [("core/src/acme/core", "api/src/acme/api", "acme.core"), ("core/acme_core", "api/acme_api", "acme_core")],
+    ids=["shared namespace", "no namespace"],
+)
+def test_a_workspaces_own_packages_are_no_dependency_finding(tmp_path: Path, core: str, api: str, module: str) -> None:
+    root = init(tmp_path / "répo sitory")
+    files = {
+        "pyproject.toml": '[project]\nname = "acme"\nversion = "1"\ndependencies = ["acme-api"]\n',
+        "core/pyproject.toml": '[project]\nname = "Acme.Core"\nversion = "1"\ndependencies = []\n',
+        f"{core}/__init__.py": "",
+        f"{core}/base.py": f"import {module}\nimport notinstalled_pkg\n",
+        "worker/pyproject.toml": '[tool.poetry]\nname = "acme-worker"\nversion = "1"\n',
+        "api/pyproject.toml": (
+            '[project]\nname = "acme-api"\nversion = "1"\n'
+            'dependencies = ["acme_core", "acme-worker", "unused-pkg"]\n'
+            '[dependency-groups]\ndev = ["acme"]\n'  # the namespace itself, as a dev dependency the app imports
+        ),
+        f"{api}/__init__.py": f"import {module}.base\nimport notinstalled_pkg\n",
+    }
+    commit(root, "2026-01-01T10:00:00", files)
+
+    projects = PythonPlugin().collect(detect(root))["dependencies"]["projects"]
+
+    none = {"missing": [], "unused": [], "transitive": [], "misplaced_dev": [], "standard_library": []}
+    assert projects == {
+        ".": none,
+        "api": {**none, "missing": ["notinstalled_pkg"], "unused": ["unused-pkg"]},
+        "core": {**none, "missing": ["notinstalled_pkg"]},
+        "worker": none,
+    }
+
+
 def test_a_dependency_check_that_cannot_run_is_recorded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = init(tmp_path / "repo")
     commit(root, "2026-01-01T10:00:00", {"pyproject.toml": "[project]\nname = 'x'\n", "x.py": "X = 1\n"})
