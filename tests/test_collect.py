@@ -59,6 +59,11 @@ def test_a_snapshot_holds_every_metric_with_no_config(tmp_path: Path) -> None:
         "import_graph",
     }
     assert set(found["plugins"]["typescript"]["projects"]) == {"web"}
+    longest = found["functions"]["longest"]
+    assert longest["app"][0] == {"file": "app/sample/core.py", "line": 7, "name": "grade", "value": 6}
+    assert [entry["file"] for entry in longest["test"]] == ["app/tests/test_core.py", "web/src/main.test.ts"]
+    assert found["functions"]["most_complex"]["app"][0]["value"] == 3
+    assert len(longest["app"]) == 20 < found["functions"]["by_category"]["app"]["functions"]
 
 
 def test_an_excluded_folder_is_left_out_of_every_count(tmp_path: Path) -> None:
