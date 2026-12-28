@@ -99,7 +99,7 @@ two plugins give Python and TypeScript or JavaScript the same set of metrics, un
 | --- | --- | --- |
 | `cognitive_complexity` | complexipy | eslint-plugin-sonarjs's `cognitive-complexity` |
 | `dead_code` | vulture | knip: unused files, exports, types and dependencies |
-| `suppressions` | `noqa`, `type: ignore` | `eslint-disable*`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck` |
+| `suppressions` | `noqa`, `type: ignore`, `ty: ignore` | `eslint-disable*`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck` |
 | `complexity_cap` | ruff's C901 cap (mccabe) | the repository's ESLint `complexity` limit, when it sets one |
 | `type_looseness` | annotation coverage, `Any`, `cast(` | type-coverage, `as` casts, non-null `!` assertions |
 | dependencies | deptry (`dependencies`) | knip (`dead_code`: `dependencies`, `unlisted`) |
@@ -129,7 +129,8 @@ below it: a loop can exist between two folders with none between their files. Ty
 - **Cognitive complexity** (complexipy): average, p95, max, distribution, functions over 15, and the `most_complex`.
 - **Dead code** (vulture at 60% confidence, over the app files): items, lines, by type, and the `unused` list naming
   them.
-- **Suppressions**: `noqa` and `type: ignore` comments.
+- **Suppressions**: `noqa`, `type: ignore` (`type_ignore`) and `ty: ignore` (`ty_ignore`, absent from older snapshots)
+  comments.
 - **Complexity cap**: the functions at and over ruff's C901 cap (mccabe's complexity, the cap read from the
   repository's ruff config, else 10).
 - **Type looseness**: the share of functions with every parameter but `self` or `cls` and the return annotated, the
@@ -194,16 +195,24 @@ The tools are found on PATH, and the ESLint packages with `npm root -g`, or in t
 `tare build-site` writes a static page (HTML, CSS, vanilla JS and Chart.js, loaded from jsDelivr with its integrity
 hash) and `data.json`, the stored days reduced to what the charts draw. Its controls pick the range (all, 90 days, 30
 days), the resolution (daily, weekly: a level takes the week's last day, churn and net growth sum its days), a log or
-linear scale, and a light or dark theme (the system's by default). Its sections:
+linear scale (stacked charts are always linear), and a light or dark theme (the system's by default). The controls
+stay in view while scrolling on a wide window. The ? beside a chart's title says in plain words what its metric means.
+
+A module keeps its colour in every chart, and a package or project takes that of the module it lies in when it is free.
+Figures of one thing (max, p95, avg) share its colour and differ by their dash. Red is what was removed or reworked, and
+the runtime cycle breakers of the graph; grey is the rest, and the lines that only moved.
+
+Its sections:
 
 - **Growth**: code lines of app, test and docs; the test ratio; code lines per module.
-- **Slop signals**: markdown lines; comment share; agent instruction files (tokens); duplication; churn per day; net
-  growth per week; suppressions, per marker: Python's `noqa` and `type: ignore`, and TypeScript and JavaScript's
-  `eslint-disable`, `@ts-ignore`, `@ts-expect-error` and `@ts-nocheck`, summed over the projects (a gap when one
-  project's count is missing).
+- **Slop signals**: markdown lines; comment share; agent instruction files (tokens); duplication; churn (lines added
+  and removed, stacked); net growth; suppressions, per marker: Python's `noqa`, `type: ignore` and `ty: ignore`, and
+  TypeScript and JavaScript's `eslint-disable`, `@ts-ignore`, `@ts-expect-error` and `@ts-nocheck`, summed over the
+  projects (a gap when one project's count is missing).
 - **Rework**: the weekly rework rate at 14 and 30 days (reworked lines, % of the lines the week added, over its days
   whose window matured), the survived, moved and reworked shares at 14 and 30 days, and over the range picked, the
-  rework of each module and the 20 files with the most reworked lines.
+  rework of each module and the 20 files with the most reworked lines within 14 days. The latest days are too recent for
+  the 30-day window, so its columns cover fewer days than the 14-day ones: each heading gives the days it covers.
 - **Structure**: cyclomatic and cognitive complexity (avg, p95, max) next to function length; the function length and
   file size distributions; the modules count and the size of the largest, median and smallest module. Cognitive
   complexity is drawn for Python and for each TypeScript or JavaScript project apart, one colour each, as averages and
@@ -212,14 +221,14 @@ linear scale, and a light or dark theme (the system's by default). Its sections:
 - **Dependencies**: the import edges of each Python package and TypeScript project over time; its cycle breakers, the
   runtime ones solid, the type-only ones dashed and those of all imports dotted (an older day has only these, and
   leaves a gap in the others); and the largest fan-in and fan-out of a module. The type-only breakers are the
-  `cycle_breakers` that break no runtime loop: those that are type-only imports, and those between two nodes no runtime
-  cycle holds together. Then, for the last day, the module graph of the package or project
-  picked (the most tangled first), drawn with Cytoscape.js (from jsDelivr, with its integrity hash): zoom with the
-  wheel, pan by dragging, click a module for what it imports and what imports it; runtime cycle breakers
-  are the thick red links and type-only ones the thick dashed purple links (all red when the day does not tell them
-  apart), listed below it, beside every graph's counts. A Python package is drawn between its children (each
-  squashed with its descendants, as import-linter draws it), a TypeScript project between its files. `data.json`
-  holds the graphs of the last day alone, and every day's counts.
+  `cycle_breakers` that break no runtime loop: those that are type-only imports, and those between two nodes no
+  runtime cycle holds together. Then, for the last day, the module graph of the package or project picked (the most
+  tangled first), drawn with Cytoscape.js (from jsDelivr, with its integrity hash): zoom with the wheel, pan by
+  dragging, click a module for what it imports and what imports it; runtime cycle breakers are the thick red links and
+  type-only ones the thick dashed purple links (all red when the day does not tell them apart), listed below it by the
+  module they import, the one with the most first, then every graph's counts. A Python package is drawn between its
+  children (each squashed with its descendants, as import-linter draws it), a TypeScript project between its files.
+  `data.json` holds the graphs of the last day alone, and every day's counts.
 - **Detected layout** of any day, and the tool versions per day.
 
 A metric a day does not hold (an older snapshot, a language without the plugin that measures it) or whose tool failed

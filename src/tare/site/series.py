@@ -7,9 +7,12 @@ the page leaves a gap rather than drawing a zero.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from tare.plugins.import_graph import child_of
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 SUMMARY = ("avg", "p95", "max")
 
@@ -86,7 +89,8 @@ def _slop(record: dict[str, Any]) -> dict[str, Any]:
         "agent_tokens": markdown.get("agent_instructions", {}).get("tokens"),
         "duplication": record.get("duplication", {}).get("percentage"),
         "duplicated_lines": record.get("duplication", {}).get("duplicated_lines"),
-        "churn": git.get("added", 0) + git.get("removed", 0) if git else None,
+        "added": git.get("added"),
+        "removed": git.get("removed"),
         "net": git.get("net"),
         "commits": git.get("commits"),
         "suppressions": _suppressions(record),
@@ -179,10 +183,12 @@ def _count(found: list[Any] | None) -> int | None:
 
 
 def _dependencies(record: dict[str, Any]) -> dict[str, Any]:
-    """Per package and project, the counts charted over time."""
+    """Per package and project, the counts charted over time, and the module it lies in, whose colour it takes."""
+    modules = record.get("lines", {}).get("by_module", {})
     return {
         key: {
             "label": label,
+            "module": _module_of(key, graph, modules),
             "modules": graph.get("modules"),
             "edges": graph["edges"],
             "cycle_breakers": len(graph.get("cycle_breakers", ())),
@@ -193,6 +199,16 @@ def _dependencies(record: dict[str, Any]) -> dict[str, Any]:
         }
         for key, label, _, graph in _measured_graphs(record)
     }
+
+
+def _module_of(key: str, graph: dict[str, Any], modules: Iterable[str]) -> str | None:
+    """The deepest module holding a package's folder or a project's; None when the day does not name its folder."""
+    language, name = key.split(":", 1)
+    folder = graph.get("path") if language == "python" else name
+    if folder is None:
+        return None
+    holding = [module for module in modules if f"{folder}/".startswith(f"{module}/")]
+    return max(holding, key=len, default=".")
 
 
 def _drawn(language: str, graph: dict[str, Any]) -> dict[str, Any]:

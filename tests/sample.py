@@ -28,7 +28,7 @@ def grade(score):
 def size(items):
     total = 0  # type: ignore[assignment]
     for item in items:
-        total += item
+        total += item  # ty: ignore[unsupported-operator]
     return total
 
 

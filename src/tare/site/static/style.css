@@ -17,11 +17,12 @@
   --series-6: #008a17;
   --series-7: #6a4ce2;
   --series-8: #ec4647;
+  --series-other: var(--text-secondary); /* grey: the rest, or neither good nor bad */
   --ramp-1: #84b9f3;
-  --ramp-2: #519ced;
-  --ramp-3: #257de0;
-  --ramp-4: #1b64be;
-  --ramp-5: #0f4a96;
+  --ramp-2: #579fee;
+  --ramp-3: #2b83e6;
+  --ramp-4: #1f6ac6;
+  --ramp-5: #1452a4;
   --ramp-6: #0e3d7e;
 }
 
@@ -45,11 +46,11 @@
     --series-7: #9887ef;
     --series-8: #eb6263;
     --ramp-1: #1757ac;
-    --ramp-2: #1b64be;
-    --ramp-3: #257de0;
-    --ramp-4: #338ced;
-    --ramp-5: #6aabf1;
-    --ramp-6: #9dc8f7;
+    --ramp-2: #2370cd;
+    --ramp-3: #338ced;
+    --ramp-4: #6aabf1;
+    --ramp-5: #9dc8f7;
+    --ramp-6: #cce3fd;
   }
 }
 
@@ -72,11 +73,11 @@
   --series-7: #9887ef;
   --series-8: #eb6263;
   --ramp-1: #1757ac;
-  --ramp-2: #1b64be;
-  --ramp-3: #257de0;
-  --ramp-4: #338ced;
-  --ramp-5: #6aabf1;
-  --ramp-6: #9dc8f7;
+  --ramp-2: #2370cd;
+  --ramp-3: #338ced;
+  --ramp-4: #6aabf1;
+  --ramp-5: #9dc8f7;
+  --ramp-6: #cce3fd;
 }
 
 * {
@@ -101,6 +102,22 @@ a {
   align-items: flex-end;
   justify-content: space-between;
   padding: 24px 32px 16px;
+}
+
+/* the controls stay in reach while scrolling, but where they wrap they would hide the charts */
+@media (min-width: 1300px) and (min-height: 600px) {
+  .top {
+    position: sticky;
+    z-index: 10; /* above the module graph's own layers */
+    top: 0;
+    padding-block: 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--page);
+  }
+
+  html {
+    scroll-padding-top: 140px; /* keyboard focus never lands under it */
+  }
 }
 
 h1 {
@@ -171,7 +188,7 @@ main {
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr));
   gap: 16px;
 }
 
@@ -192,6 +209,49 @@ main {
   margin: 0 0 8px;
   color: var(--text-secondary);
   font-size: 12px;
+}
+
+.card-head {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.help-mark {
+  display: block;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.help-tip {
+  position: absolute;
+  z-index: 1;
+  top: 100%;
+  right: 0;
+  left: 0;
+  visibility: hidden;
+  padding: 10px 12px;
+  border: 1px solid var(--axis);
+  border-radius: 6px;
+  background: var(--page);
+  font-size: 13px;
+}
+
+.help:hover .help-tip,
+.help:focus-within .help-tip {
+  visibility: visible;
+}
+
+.help:hover .help-mark,
+.help:focus-within .help-mark {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .plot {
@@ -224,7 +284,7 @@ select {
 
 .layout-tables {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: 16px;
   align-items: start;
   margin-top: 12px;
@@ -281,7 +341,7 @@ td.number {
 }
 
 #rework-tables {
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   overflow-wrap: anywhere;
 }
 
@@ -349,8 +409,7 @@ button {
 }
 
 #graph-tables {
-  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
-  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 #graph-tables td {
@@ -359,4 +418,133 @@ button {
 
 [hidden] {
   display: none !important;
+}
+
+#graph-tables th:not(:first-child),
+#rework-tables th:not(:first-child) {
+  text-align: right;
+}
+
+/* the days a pair of columns covers, under its heading */
+.groups .days {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+#rework-tables .groups th {
+  padding-left: 16px;
+  white-space: normal;
+}
+
+/* a file's path wraps rather than running into the next table */
+#rework-tables td:first-child {
+  white-space: normal;
+  min-width: 72px;
+}
+
+#graph-breakers {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.breaker-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: 8px;
+  max-height: 420px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.breaker-groups li {
+  padding: 8px 10px;
+  border: 1px solid var(--grid);
+  border-radius: 6px;
+}
+
+.breaker-target {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  font-weight: 600;
+}
+
+.breaker-count {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.breaker-importers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.module-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+  font-weight: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.breaker-importers .module-link {
+  color: var(--text-secondary);
+}
+
+.module-link:hover,
+.module-link:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+@media (max-width: 700px) {
+  .top {
+    padding: 16px;
+  }
+
+  main {
+    padding: 0 16px 16px;
+  }
+
+  .foot {
+    padding: 16px;
+  }
+
+  .controls legend {
+    width: 76px;
+  }
+
+  #rework-tables {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .graph {
+    height: 360px;
+  }
+
+  .graph-head select {
+    max-width: 200px;
+  }
+
+  th,
+  td {
+    padding: 4px;
+    white-space: normal;
+  }
+
+  #graph-tables,
+  #layout-tables {
+    overflow-x: auto;
+  }
 }

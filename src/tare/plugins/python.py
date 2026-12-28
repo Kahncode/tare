@@ -33,7 +33,11 @@ from tare.worst import most_complex, worst
 DEFAULT_CAP = 10  # ruff's default `max-complexity`
 COGNITIVE_LIMIT = 15  # complexipy's default
 DEAD_CODE_CONFIDENCE = 60  # vulture's default
-SUPPRESSIONS = {"noqa": ("noqa",), "type_ignore": ("type: ignore", "type:ignore")}
+SUPPRESSIONS = {
+    "noqa": re.compile(r"noqa", re.IGNORECASE),
+    "type_ignore": re.compile(r"type: ?ignore", re.IGNORECASE),
+    "ty_ignore": re.compile(r"\bty:\s*ignore", re.IGNORECASE),  # ty's own, beside the `type: ignore` it reads too
+}
 DEPTRY_MODULE = "deptry"
 DEPTRY_TIMEOUT = 600  # seconds
 GRAPH_TIMEOUT = 600  # seconds, per package
@@ -113,9 +117,8 @@ def _suppressions(texts: dict[str, str]) -> dict[str, int]:
     counts = dict.fromkeys(SUPPRESSIONS, 0)
     for text in texts.values():
         for comment in _comments(text):
-            lowered = comment.lower()
-            for name, markers in SUPPRESSIONS.items():
-                counts[name] += any(marker in lowered for marker in markers)
+            for name, pattern in SUPPRESSIONS.items():
+                counts[name] += pattern.search(comment) is not None
     return counts
 
 

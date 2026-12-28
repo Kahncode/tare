@@ -48,7 +48,7 @@ def test_a_day_holds_the_numbers_of_each_section() -> None:
         "modules": {".": 135},
     }
     assert found["slop"]["comment_share"] == 6.9  # 10 comment lines of 145
-    assert found["slop"]["churn"] == 40
+    assert (found["slop"]["added"], found["slop"]["removed"]) == (30, 10)
     assert found["slop"]["suppressions"] == {"noqa": 2, "type_ignore": 1}
     python = {"label": "Python", "functions": 4, "avg": 2.5, "p95": 6, "max": 9}
     assert found["structure"]["cognitive"] == {"python": python}
@@ -76,7 +76,7 @@ def test_a_metric_a_day_does_not_hold_is_none_not_zero() -> None:
 
     assert found["growth"]["test_ratio"] is None
     assert found["slop"]["suppressions"] is None
-    assert found["slop"]["churn"] is None
+    assert (found["slop"]["added"], found["slop"]["removed"]) == (None, None)
     assert found["structure"]["cognitive"] == {}
     assert found["structure"]["file_size_distribution"] is None
 
@@ -173,6 +173,7 @@ PROJECT_GRAPH = {**PACKAGE_GRAPH, "package": None, "imports": {"src/a.ts": ["src
 def graph_record(day: str) -> dict[str, Any]:
     return {
         "date": day,
+        "lines": {"by_module": {name: {"code": 1} for name in (".", "sd", "sdk", "web")}},
         "plugins": {
             "python": {"import_graph": {"packages": {"acme.sdk": PACKAGE_GRAPH, "broken": {"error": "grimp failed"}}}},
             "typescript": {"projects": {"web": {"import_graph": {"tool": "dependency-cruiser", **PROJECT_GRAPH}}}},
@@ -186,6 +187,7 @@ def test_a_day_holds_the_counts_of_each_module_graph() -> None:
     assert found == {
         "python:acme.sdk": {
             "label": "acme.sdk",
+            "module": "sdk",
             "modules": 5,
             "edges": 4,
             "cycle_breakers": 1,
@@ -196,6 +198,7 @@ def test_a_day_holds_the_counts_of_each_module_graph() -> None:
         },
         "typescript:web": {
             "label": "web (TypeScript)",
+            "module": "web",
             "modules": 5,
             "edges": 4,
             "cycle_breakers": 0,
