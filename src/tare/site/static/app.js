@@ -26,6 +26,7 @@
   }
 
   function colourOf(line, index) {
+    if (line.neutral) return css("--series-other");
     return line.ramp ? css(`--ramp-${Math.min(line.ramp, 6)}`) : css(`--series-${((line.colour ?? index) % 8) + 1}`);
   }
 
@@ -36,9 +37,15 @@
     if (spec.type === "bar") {
       // stacked segments keep a thin gap of the surface between them
       const gap = spec.stacked ? { borderColor: css("--surface"), borderWidth: { top: 1 } } : { borderWidth: 0 };
+      if (line.below != null) {
+        const below = css(`--series-${line.below + 1}`);
+        common.backgroundColor = values.map((value) => (value < 0 ? below : colour));
+      }
       return { ...common, ...gap, borderRadius: 2, maxBarThickness: 24 };
     }
-    return { ...common, borderWidth: 2, pointRadius: buckets.length > 1 ? 0 : 4, pointHoverRadius: 5, spanGaps: false,
+    // a value with none on either side has no line to show it, so it gets a point
+    const alone = values.map((value, at) => value != null && values[at - 1] == null && values[at + 1] == null);
+    return { ...common, borderWidth: 2, pointRadius: alone.map((single) => (single ? 4 : 0)), pointHoverRadius: 5, spanGaps: false,
       tension: 0, borderDash: line.dash ?? [] };
   }
 
@@ -48,7 +55,7 @@
     return {
       generateLabels: (chart) => Chart.defaults.plugins.legend.labels.generateLabels(chart)
         .filter((item) => first(item.datasetIndex))
-        .map((item) => ({ ...item, text: lines[item.datasetIndex].group })),
+        .map((item) => ({ ...item, text: lines[item.datasetIndex].group, lineDash: [] })),
       onClick: (event, item, legend) => {
         const visible = !legend.chart.isDatasetVisible(item.datasetIndex);
         lines.forEach((line, index) => {
@@ -65,6 +72,8 @@
     const log = spec.log && state.scale === "log";
     const axis = { ticks: { color: ink }, grid: { color: grid }, border: { color: css("--axis") } };
     const labels = { color: ink, boxWidth: 12, boxHeight: 12 };
+    // a line's legend entry is a piece of the line, so its dash shows
+    if (spec.type !== "bar") Object.assign(labels, { usePointStyle: true, pointStyle: "line", pointStyleWidth: 24 });
     const legend = { display: lines.length > 1, position: "bottom", labels };
     if (lines.some((line) => line.group)) {
       const { generateLabels, onClick } = groupedLegend(lines);
@@ -82,7 +91,8 @@
       },
       scales: {
         x: { ...axis, stacked: Boolean(spec.stacked), grid: { display: false }, ticks: { color: ink, maxTicksLimit: 8 } },
-        y: { ...axis, stacked: Boolean(spec.stacked), type: log ? "logarithmic" : "linear", beginAtZero: !log },
+        y: { ...axis, stacked: Boolean(spec.stacked), type: log ? "logarithmic" : "linear", beginAtZero: !log,
+          max: spec.max },
       },
     };
   }
@@ -111,14 +121,17 @@
   const TOP_FILES = 20;
   const percent = (part, whole) => (whole ? `${(Math.round((1000 * part) / whole) / 10).toFixed(1)}%` : "–");
 
-  // Per module and per file, the rework of the days in range, summed per window (only the days it matured for).
+  // Per module and per file, the rework of the days in range, summed per window (only the days it matured for). The
+  // windows cover different days, so each says which.
   function drawRework(days) {
     const modules = {};
     const files = {};
+    const covered = { 14: [], 30: [] };
     for (const day of days) {
       for (const window of WINDOWS) {
         const fate = day.rework?.[window];
         if (!fate) continue;
+        covered[window].push(day.date);
         for (const [name, counts] of Object.entries(fate.modules)) {
           const entry = (modules[name] ??= { 14: { added: 0, reworked: 0 }, 30: { added: 0, reworked: 0 } });
           entry[window].added += counts.added;
@@ -131,24 +144,31 @@
       }
     }
     const moduleRows = Object.entries(modules)
-      .sort((a, b) => b[1][30].reworked - a[1][30].reworked || b[1][14].reworked - a[1][14].reworked)
+      .sort((a, b) => b[1][14].reworked - a[1][14].reworked || a[0].localeCompare(b[0]))
       .map(([name, entry]) => el("tr", {}, [
         el("td", { textContent: name === "." ? ". (root)" : name }),
-        el("td", { className: "number" }, number(entry[14].added)),
-        el("td", { className: "number" }, percent(entry[14].reworked, entry[14].added)),
-        el("td", { className: "number" }, percent(entry[30].reworked, entry[30].added)),
+        ...WINDOWS.flatMap((window) => [
+          el("td", { className: "number" }, covered[window].length ? number(entry[window].added) : "–"),
+          el("td", { className: "number" }, percent(entry[window].reworked, entry[window].added)),
+        ]),
       ]));
     const fileRows = Object.entries(files)
-      .sort((a, b) => b[1][30] - a[1][30] || b[1][14] - a[1][14] || a[0].localeCompare(b[0]))
+      .sort((a, b) => b[1][14] - a[1][14] || b[1][30] - a[1][30] || a[0].localeCompare(b[0]))
       .slice(0, TOP_FILES)
       .map(([path, entry]) => el("tr", {}, [
         el("td", { textContent: path }),
-        el("td", { className: "number" }, number(entry[14])),
-        el("td", { className: "number" }, number(entry[30])),
+        ...WINDOWS.map((window) =>
+          el("td", { className: "number" }, covered[window].length ? number(entry[window]) : "–")),
       ]));
+    const groups = (span) => WINDOWS.map((window) => {
+      const dates = covered[window];
+      const [from, to] = [dates[0], dates[dates.length - 1]].map((date) => date?.replaceAll("-", "\u2011")); // unbroken
+      const written = dates.length ? `lines of ${from} to ${to}` : "no lines old enough yet";
+      return { span, title: `Within ${window} days`, note: written };
+    });
     document.getElementById("rework-tables").replaceChildren(
-      table("Rework by module", ["module", "lines added", "reworked in 14 days", "in 30 days"], moduleRows),
-      table(`The ${TOP_FILES} most reworked files`, ["file", "lines reworked in 14 days", "in 30 days"], fileRows),
+      table("Rework by module", ["module", "added", "reworked", "added", "reworked"], moduleRows, groups(2)),
+      table(`The ${TOP_FILES} most reworked files`, ["file", "lines reworked", "lines reworked"], fileRows, groups(1)),
     );
   }
 
@@ -161,10 +181,20 @@
     });
   }
 
+  // A ? that shows what the metric means while hovered or focused (a tap does both); the styles do the showing.
+  function help(title, id) {
+    const button = el("button", { type: "button", className: "help-mark", ariaLabel: `What is ${title}?`, textContent: "?" });
+    button.setAttribute("aria-describedby", id);
+    button.addEventListener("click", () => button.focus()); // Safari does not focus a button it clicks
+    button.addEventListener("keydown", (event) => event.key === "Escape" && button.blur());
+    const tip = el("span", { id, className: "help-tip", role: "tooltip", textContent: TareCharts.HELP[title] });
+    return el("span", { className: "help" }, [button, tip]);
+  }
+
   function cards() {
     TareCharts.CHARTS.forEach((spec, index) => {
       const card = el("article", { className: "card" }, [
-        el("h3", { textContent: spec.title }),
+        el("div", { className: "card-head" }, [el("h3", { textContent: spec.title }), help(spec.title, `help-${index}`)]),
         el("p", { className: "note", textContent: spec.note }),
         el("div", { className: "plot" }),
       ]);
@@ -173,10 +203,16 @@
     });
   }
 
-  function table(caption, head, rows) {
+  // `groups`: headings above the columns that follow the first, each over `span` of them.
+  function table(caption, head, rows, groups = []) {
+    const above = groups.map(({ span, title, note }) =>
+      el("th", { colSpan: span, scope: "colgroup" }, [title, el("span", { className: "days", textContent: note })]));
     return el("table", {}, [
       el("caption", { textContent: caption }),
-      el("thead", {}, el("tr", {}, head.map((name) => el("th", { textContent: name })))),
+      el("thead", {}, [
+        ...(above.length ? [el("tr", { className: "groups" }, [el("td"), ...above])] : []),
+        el("tr", {}, head.map((name) => el("th", { textContent: name }))),
+      ]),
       el("tbody", {}, rows),
     ]);
   }
@@ -269,14 +305,49 @@
     );
   }
 
+  // The breakers grouped by the module imported, the one with the most first: often a few modules hold most of them.
+  // A module's button picks its node in the graph.
+  function breakerList(graph, name, pairs) {
+    const title = el("h3", { textContent: `${name} of ${graph.label} (${number(pairs.length)})` });
+    if (!pairs.length) return el("div", {}, [title, el("p", { className: "note", textContent: "None" })]);
+    const importers = {};
+    for (const [importer, imported] of pairs) (importers[imported] ??= []).push(importer);
+    const groups = Object.entries(importers)
+      .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
+      .map(([imported, names]) => el("li", {}, [
+        el("div", { className: "breaker-target" }, [moduleButton(graph, imported), el("span", {
+          className: "breaker-count", textContent: `${number(names.length)} import${names.length > 1 ? "s" : ""}`,
+        })]),
+        el("div", { className: "breaker-importers" }, names.sort().map((importer) => moduleButton(graph, importer))),
+      ]));
+    const note = "Imports to remove to leave no cycle: each module imported, then those importing it. "
+      + "Click one to find it in the graph.";
+    return el("div", {}, [title, el("p", { className: "note", textContent: note }),
+      el("ul", { className: "breaker-groups", tabIndex: 0, ariaLabel: title.textContent }, groups)]);
+  }
+
+  // A module by its name inside its package (its path, in a TypeScript project), the full one on hover.
+  function moduleButton(graph, module) {
+    const inPackage = graph.language === "python" && module.startsWith(`${graph.label}.`);
+    const button = el("button", { type: "button", className: "module-link", title: module,
+      textContent: inPackage ? module.slice(graph.label.length + 1) : module });
+    button.addEventListener("click", () => {
+      // a Python package's node holds every module below it, but the package's own node only itself
+      const node = graph.nodes.find(({ id }) => id === module)
+        ?? graph.nodes.find(({ id }) => id !== graph.label && module.startsWith(`${id}.`));
+      if (!node) return;
+      TareGraph.pick(node.id);
+      drawPicked(graph, node.id);
+      document.getElementById("graph-card").scrollIntoView({ block: "start" });
+    });
+    return button;
+  }
+
   function graphTables(graph) {
-    const breakers = (name, pairs) => table(`${name} of ${graph.label} (${pairs.length})`, ["importer", "imported"],
-      pairs.map(([importer, imported]) =>
-        el("tr", {}, [el("td", { textContent: importer }), el("td", { textContent: imported })])));
     const listed = graph.runtime_cycle_breakers
-      ? [breakers("Runtime cycle breakers", graph.runtime_cycle_breakers),
-        breakers("Type-only cycle breakers", graph.type_only_cycle_breakers)]
-      : [breakers("Cycle breakers", graph.cycle_breakers)];
+      ? [breakerList(graph, "Runtime cycle breakers", graph.runtime_cycle_breakers),
+        breakerList(graph, "Type-only cycle breakers", graph.type_only_cycle_breakers)]
+      : [breakerList(graph, "Cycle breakers", graph.cycle_breakers)];
     const counts = graphs().map((each) => el("tr", {}, [
       el("td", { textContent: each.label }),
       el("td", { className: "number" }, number(each.modules)),
@@ -287,8 +358,8 @@
       el("td", { className: "number" }, number(each.cycles.length)),
       el("td", { className: "number" }, number(each.runtime_cycles?.length)),
     ]));
+    document.getElementById("graph-breakers").replaceChildren(...listed);
     document.getElementById("graph-tables").replaceChildren(
-      ...listed,
       table("Every package and project", ["package", "modules", "edges", "cycle breakers", "runtime", "type-only", "cycles",
         "runtime"], counts),
     );
@@ -318,7 +389,7 @@
     const all = graphs();
     const card = document.getElementById("graph-card");
     document.getElementById("graph-missing").hidden = all.length > 0;
-    card.querySelectorAll(".graph-head, .graph-body, #graph-tables").forEach((part) => (part.hidden = !all.length));
+    card.querySelectorAll(".graph-head, .graph-body, #graph-breakers, #graph-tables").forEach((part) => (part.hidden = !all.length));
     if (!all.length || typeof cytoscape === "undefined") return;
     const picker = document.getElementById("graph-package");
     picker.replaceChildren(...all.map((graph, index) => el("option", {

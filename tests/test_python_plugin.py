@@ -19,7 +19,7 @@ def test_python_metrics(tmp_path: Path) -> None:
     assert [plugin.name for plugin in active(layout)] == ["python", "typescript"]
     assert found["files"] == 3  # the generated module and the migration are left out
     # the suppression written inside a string is no comment
-    assert found["suppressions"] == {"noqa": 1, "type_ignore": 1}
+    assert found["suppressions"] == {"noqa": 1, "type_ignore": 1, "ty_ignore": 1}
     # grade: two branches, complexity 3, at the repository's cap of 3
     assert found["complexity_cap"] == {"cap": 3, "source": "pyproject.toml", "functions": 4, "at_cap": 1, "over_cap": 0}
     # over the app alone: what only tests call is dead too
