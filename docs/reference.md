@@ -250,7 +250,18 @@ data and the title: built again from the same data, it is the same, byte for byt
    installed, so the packages of a project with a bun lockfile are recorded as `failed`.
 3. Measures every day not stored yet up to yesterday (UTC), so each stored day is whole, and a rerun the same day adds
    no file and deploys the same page. It then announces the gaps (below).
-4. Commits the new days to the data branch, builds the page and deploys it with GitHub Pages' deploy action.
+4. Commits the new days to the data branch, builds the site and deploys it with GitHub Pages' deploy action.
+
+The site is built from an empty `.tare/site`, by `tare build-site --path --site`:
+
+- The dashboard goes in the folder `path` (`tare` unless the input says otherwise, the root when empty), which must stay
+  inside the site.
+- The files of the `site` folder, relative to the workspace, are copied to the root. tare's files replace those of the
+  same name in `path`. A `site` that holds `.tare/site`, such as the workspace itself, is an error.
+- Where the root has no `index.html`, tare writes one that redirects to `path`.
+
+With `deploy: false` nothing is uploaded or deployed, and `page-url` is empty. The output `site-dir` (`.tare/site`) is
+the folder to deploy. A Pages deploy replaces the whole site, so one workflow has to publish all of it.
 
 A gap is a measure the records of the days this run measured hold an `{"error": ...}` for, or a project whose
 `packages` are `failed`; a `{"skipped": ...}` is none. Gaps of the same tool in the same project are one, however many

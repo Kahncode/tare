@@ -15,7 +15,7 @@ from tare import __version__, backfill, gaps, store, tools
 from tare.config import CONFIG_FILE, ConfigError, load
 from tare.detect import detect
 from tare.gitutil import GitError, is_repository, toplevel
-from tare.site.build import build
+from tare.site.build import SiteError, publish
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -41,6 +41,8 @@ def _parser() -> argparse.ArgumentParser:
     site = commands.add_parser("build-site", help="write the static dashboard of the store into a folder")
     site.add_argument("--data", type=Path, default=Path("data"), help="the store's folder (default: ./data)")
     site.add_argument("--out", type=Path, default=Path("site"), help="the site's folder (default: ./site)")
+    site.add_argument("--path", default="", help="the folder of --out the dashboard goes in (default: its root)")
+    site.add_argument("--site", type=Path, help="a folder of your own files, copied to the root of --out")
     site.add_argument("--title", help="the page's title (default: the name of the repository here)")
     return parser
 
@@ -50,7 +52,7 @@ def _build_site(args: argparse.Namespace) -> int:
         print(f"error: {args.data} is not a folder", file=sys.stderr)
         return 1
     title = args.title or (toplevel(Path()).name if is_repository(Path()) else "tare")
-    out = build(args.data, args.out, title)
+    out = publish(args.data, args.out, title, path=args.path, site=args.site)
     print(f"site written to {out}")
     return 0
 
@@ -92,6 +94,6 @@ def main(argv: list[str] | None = None) -> int:
     try:
         commands = {"detect": _detect, "collect": _collect, "build-site": _build_site}
         return commands[args.command](args)
-    except (ConfigError, GitError, tools.ToolError) as error:
+    except (ConfigError, GitError, SiteError, tools.ToolError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

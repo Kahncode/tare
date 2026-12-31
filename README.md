@@ -56,7 +56,7 @@ These are optional: if one is missing, tare notes it in that day's record and me
 | `tare collect` | Measure every day not stored yet, into `./data/YYYY-MM-DD.json` |
 | `tare collect --since 2026-11-01` | Start from a given day (`--until` stops earlier, `--ref` measures another branch) |
 | `tare collect --force` | Measure days that are already stored again |
-| `tare build-site` | Build the dashboard from `./data` into `./site` (`--data`, `--out`, `--title`) |
+| `tare build-site` | Build the dashboard from `./data` into `./site` (`--data`, `--out`, `--path`, `--site`, `--title`) |
 
 Run `tare <command> --help` for every option.
 
@@ -81,7 +81,7 @@ For exact definitions, see [docs/reference.md](docs/reference.md).
 ## Publish a dashboard on GitHub Pages
 
 tare ships as a GitHub Action that runs the daily cycle for you. It measures the new days, saves them on a separate
-`tare-data` branch, and deploys the dashboard to GitHub Pages. Your main branch is never touched. Anything it
+`tare-data` branch, and deploys the dashboard to the `tare/` folder of your GitHub Pages site. Your main branch is never touched. Anything it
 could not measure, such as a project whose packages do not install, shows as a warning on the run.
 
 1. Turn GitHub Pages on: **Settings > Pages > Build and deployment > Source: GitHub Actions**.
@@ -116,8 +116,23 @@ could not measure, such as a project whose packages do not install, shows as a w
 | `data-branch` | `tare-data` | The branch holding the daily JSON files, created on the first run |
 | `title` | `owner/name` | The dashboard's title |
 | `token` | the job's `GITHUB_TOKEN` | Checks the repository out and pushes the data branch |
+| `path` | `tare` | The folder of the Pages site the dashboard goes in; `""` for its root |
+| `site` | none | A folder of your own static files to publish at the root, relative to the workspace |
+| `deploy` | `true` | `false` builds the site without deploying it |
 
-The action outputs `page-url`, the deployed dashboard's address.
+The action outputs `page-url`, the deployed dashboard's address, and `site-dir`, the built site's folder.
+
+### Share the Pages site
+
+Without `site`, the root of your Pages site redirects to the dashboard. A deploy replaces the whole site, so publish
+everything from one workflow:
+
+- **Static files:** check your repository out before tare (`actions/checkout`), and set `site` to their folder.
+- **Your own build:** set `deploy: false`, add your files to the folder in `site-dir` (or copy `site-dir` into your
+  build), then upload and deploy it with `actions/upload-pages-artifact` and `actions/deploy-pages`. Your root
+  `index.html` replaces tare's redirect.
+
+Run that workflow whenever your pages change, as well as daily.
 
 ## Configuration
 
