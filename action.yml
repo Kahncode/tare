@@ -1,6 +1,7 @@
 # tare's daily cycle for any repository (README.md, Publish a dashboard on GitHub Pages): measure the days not stored yet, commit
 # them to the data branch, build the dashboard and deploy it to GitHub Pages. In a workflow with `contents: write`,
-# `pages: write` and `id-token: write`, in a job whose environment is `github-pages`:
+# `pages: write` and `id-token: write`, in a job whose environment is `github-pages` (`deploy: false` needs the first
+# alone):
 #
 #   - uses: Kahncode/tare@main
 #
@@ -17,13 +18,25 @@ inputs:
   title:
     description: The dashboard's title.
     default: ${{ github.repository }}
+  path:
+    description: The folder of the Pages site the dashboard goes in; empty for its root.
+    default: tare
+  site:
+    description: A folder of your own static files, relative to the workspace, published at the root of the Pages site.
+    default: ""
+  deploy:
+    description: Set to false to build without deploying, and assemble and deploy the `site-dir` output yourself.
+    default: "true"
   token:
     description: The token that checks out the repository and pushes the data branch (needs contents write).
     default: ${{ github.token }}
 outputs:
   page-url:
-    description: The URL of the deployed dashboard.
-    value: ${{ steps.deploy.outputs.page_url }}
+    description: The URL of the deployed dashboard; empty when `deploy` is false.
+    value: ${{ steps.url.outputs.page-url }}
+  site-dir:
+    description: The folder of the built site, relative to the workspace.
+    value: .tare/site
 runs:
   using: composite
   steps:
@@ -106,13 +119,32 @@ runs:
         git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
           commit --quiet -m "tare: days to $(date -u -d yesterday +%F)"
         git push origin "HEAD:refs/heads/$BRANCH"
+    # From an empty folder: a self-hosted runner's workspace may still hold the last run's site
     - name: Build the dashboard
       shell: bash
       env:
         TITLE: ${{ inputs.title }}
-      run: uv run --locked --no-dev --project "$GITHUB_ACTION_PATH" tare build-site --data .tare/data --out .tare/site --title "$TITLE"
-    - uses: actions/upload-pages-artifact@v3
+        FOLDER: ${{ inputs.path }}
+        SITE: ${{ inputs.site }}
+      run: |
+        rm -rf .tare/site
+        uv run --locked --no-dev --project "$GITHUB_ACTION_PATH" tare build-site --data .tare/data --out .tare/site \
+          --title "$TITLE" --path "$FOLDER" ${SITE:+--site "$SITE"}
+    - if: inputs.deploy != 'false'
+      uses: actions/upload-pages-artifact@v3
       with:
         path: .tare/site
     - id: deploy
+      if: inputs.deploy != 'false'
       uses: actions/deploy-pages@v4
+    - id: url
+      if: inputs.deploy != 'false'
+      shell: bash
+      env:
+        ROOT: ${{ steps.deploy.outputs.page_url }}
+        FOLDER: ${{ inputs.path }}
+      run: |
+        folder="${FOLDER#./}"
+        folder="${folder%/}"
+        if [ "$folder" = "." ]; then folder=""; fi
+        echo "page-url=${ROOT%/}/${folder:+$folder/}" >> "$GITHUB_OUTPUT"

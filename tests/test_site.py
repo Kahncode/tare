@@ -5,9 +5,11 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from tare import store
 from tare.cli import main
-from tare.site.build import STATIC, build
+from tare.site.build import STATIC, SiteError, build, publish
 from tare.site.series import graphs, point
 
 
@@ -280,3 +282,31 @@ def test_the_site_holds_the_module_graphs_of_the_last_day_alone(tmp_path: Path) 
 
 def _files(folder: Path) -> dict[str, bytes]:
     return {path.name: path.read_bytes() for path in sorted(folder.iterdir())}
+
+
+def test_the_dashboard_goes_in_a_folder_of_the_site_with_a_root_that_leads_to_it(tmp_path: Path) -> None:
+    (tmp_path / "data").mkdir()
+
+    publish(tmp_path / "data", tmp_path / "out", "t", path="tare")
+
+    assert (tmp_path / "out" / "tare" / "data.json").is_file()
+    assert 'url=tare/"' in (tmp_path / "out" / "index.html").read_text(encoding="utf-8")
+
+
+def test_your_own_files_take_the_root_of_the_site(tmp_path: Path) -> None:
+    (tmp_path / "data").mkdir()
+    (tmp_path / "pages").mkdir()
+    (tmp_path / "pages" / "index.html").write_text("mine", encoding="utf-8")
+
+    publish(tmp_path / "data", tmp_path / "out", "t", path="tare", site=tmp_path / "pages")
+
+    assert (tmp_path / "out" / "index.html").read_text(encoding="utf-8") == "mine"
+    assert (tmp_path / "out" / "tare" / "index.html").is_file()
+
+
+@pytest.mark.parametrize(("path", "site"), [("../up", None), ("/abs", None), ("tare", "."), ("tare", "absent")])
+def test_folders_that_cannot_make_a_site_are_refused(tmp_path: Path, path: str, site: str | None) -> None:
+    (tmp_path / "data").mkdir()
+
+    with pytest.raises(SiteError):
+        publish(tmp_path / "data", tmp_path / "out", "t", path=path, site=site and tmp_path / site)
